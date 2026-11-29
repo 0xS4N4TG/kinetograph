@@ -4,7 +4,7 @@ use super::*;
 
 /// The `src` of every image layer in the scene, in order of use. One used
 /// twice is listed twice.
-fn image_sources(scene: &Scene) -> Vec<String> {
+pub(super) fn image_sources(scene: &Scene) -> Vec<String> {
     // `walk_layers` also visits motion-blur copies, which can hold images of
     // their own.
     let mut sources = filter_image_sources(scene);

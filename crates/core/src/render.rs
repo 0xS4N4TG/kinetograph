@@ -49,7 +49,7 @@ use flatten::{
 };
 pub(crate) use flatten::{char_matrix, char_style};
 pub(crate) use lottie::lottie_pixels;
-use assets::{Loaded, NewAssets, filter_image_sources, read_assets};
+use assets::{Loaded, NewAssets, filter_image_sources, image_sources, read_assets};
 #[cfg(test)]
 pub(crate) use assets::load_images;
 #[cfg(test)]
@@ -62,6 +62,11 @@ const SHAPE_TOLERANCE: f64 = 0.1;
 /// How many bytes of finished layer textures the layer cache keeps from one
 /// frame to the next (`cache.rs`).
 const CACHE_BYTES: u64 = 1 << 30;
+
+/// The decoded pictures a renderer keeps (`Renderer::images`) beyond those of the scene it draws: past this it forgets
+/// the others, and reads one again if a later scene names it. A slideshow names a new picture every few frames, and a
+/// renderer that kept them all grew by every picture of the run.
+const IMAGE_BYTES: usize = 256 << 20;
 
 /// Tightly packed RGBA8, straight alpha, sRGB-encoded (or yuv420p planes, from a renderer set to them: `set_yuv420`).
 pub struct Frame {
@@ -333,12 +338,24 @@ impl Renderer {
         self.scene = scene;
         self.add_shaders();
         self.add_filter_images();
+        self.bound_images();
         Ok(())
     }
 
     /// The scene the renderer is drawing.
     pub fn scene(&self) -> &Scene {
         &self.scene
+    }
+
+    /// Forgets the decoded pictures the scene does not name once they hold more than `IMAGE_BYTES`. A forgotten picture
+    /// is forgotten as loaded too, so a scene that names it again reads it again, as a new renderer would.
+    fn bound_images(&mut self) {
+        if self.images.values().map(|i| i.data.data().len()).sum::<usize>() <= IMAGE_BYTES {
+            return;
+        }
+        let keep: HashSet<String> = image_sources(&self.scene).into_iter().collect();
+        self.images.retain(|src, _| keep.contains(src));
+        self.loaded.images.retain(|src, _| keep.contains(src));
     }
 
     /// Keeps what `read_assets` read.
@@ -2414,6 +2431,36 @@ fn canvas_layer(id: &str, size: (f64, f64), ops: &std::sync::Arc<Vec<canvas::Can
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_slideshow_keeps_a_bounded_number_of_pictures() {
+        let dir = std::env::temp_dir().join(format!("kinetograph-slideshow-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 16 MiB each, decoded: more than `IMAGE_BYTES` together.
+        let n = IMAGE_BYTES / (16 << 20) + 4;
+        for i in 0..n {
+            image::RgbaImage::from_pixel(2048, 2048, image::Rgba([(i * 9) as u8, 0, 0, 255]))
+                .save(dir.join(format!("p{i}.png")))
+                .unwrap();
+        }
+        let scene = |i: usize| {
+            let json = format!(
+                r#"{{"width": 64, "height": 64, "fps": 30, "durationInFrames": 1,
+                    "layers": [{{"id": "pic", "type": "image", "src": "p{i}.png", "width": 64, "height": 64}}]}}"#
+            );
+            Scene::from_json(&json, dir.clone()).unwrap()
+        };
+        let mut renderer = Renderer::new(scene(0)).unwrap();
+        let first = renderer.render_frame(0).unwrap();
+        for i in 1..n {
+            renderer.set_scene(scene(i)).unwrap();
+        }
+        let held: usize = renderer.images.values().map(|i| i.data.data().len()).sum();
+        assert!(held <= IMAGE_BYTES, "{held} bytes of pictures held after {n} pictures");
+        // A picture it forgot is read again.
+        renderer.set_scene(scene(0)).unwrap();
+        assert_eq!(renderer.render_frame(0).unwrap().rgba, first.rgba);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn only_a_sweep_and_a_corner_pin_need_the_layer_box() {
         let dots = |order| {
