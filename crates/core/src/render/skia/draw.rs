@@ -74,6 +74,9 @@ pub type Upload = std::rc::Rc<dyn Fn(&Image) -> Option<Image>>;
 /// The `d` text `Translator::svg_paths` keeps before it starts over.
 const SVG_PATH_CACHE_BYTES: usize = 8 << 20;
 
+/// The pixels of the `ImageData` pictures `Translator::pixel_images` keeps before it starts over.
+const PIXEL_IMAGE_BYTES: usize = 64 << 20;
+
 pub struct Translator {
     pub upload: Option<Upload>,
     pub text: TextEngine,
@@ -87,6 +90,11 @@ pub struct Translator {
     /// The `images` key of each `ImageData` source a canvas layer draws, by the address of its text, so a picture drawn many times
     /// is hashed once for the layer.
     pixel_keys: HashMap<usize, (Arc<str>, String)>,
+    /// The `ImageData` pictures drawn, by `pixel_keys` key (a GPU texture each when Skia draws on the GPU), bounded to
+    /// `PIXEL_IMAGE_BYTES` of pixels: a canvas that puts new pixels every frame never draws the same picture twice, so an
+    /// unbounded map grows by every frame drawn.
+    pixel_images: HashMap<String, Option<Image>>,
+    pixel_image_bytes: usize,
     /// The newest version of each stored picture (`stored_pixels`) drawn so far, as an image.
     stored_last: HashMap<Arc<str>, (u64, Option<Image>)>,
     typefaces: HashMap<(u64, u32, Vec<i16>), Option<Typeface>>,
@@ -217,6 +225,8 @@ impl Translator {
             images: HashMap::new(),
             canvas_pictures: HashMap::new(),
             pixel_keys: HashMap::new(),
+            pixel_images: HashMap::new(),
+            pixel_image_bytes: 0,
             stored_last: HashMap::new(),
             typefaces: HashMap::new(),
             glyph_paths: HashMap::new(),

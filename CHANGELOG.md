@@ -148,6 +148,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - `mask-image` on an SVG element is a list of layers: a `url(#mask)` and a gradient (`mask-composite: intersect`) mask it, as one `url(#mask)` already did (HyperFrames svg-mask-reveal).
 - Video matting downloads ONNX Runtime from Microsoft's NuGet package (GitHub releases are gone).
 - A render worker keeps at most 256 MiB of decoded pictures beyond those of the frame it draws, so a slideshow over many pictures no longer grows by every picture it shows (#167).
+- A canvas that puts new `ImageData` pixels every frame keeps at most 64 MiB of those pictures, on the GPU or off it, instead of one per frame drawn (#167).
 
 ## 0.3.0 (2026-11-03)
 
