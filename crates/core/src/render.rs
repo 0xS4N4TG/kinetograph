@@ -357,7 +357,11 @@ impl Renderer {
         self.images.retain(|src, _| keep.contains(src));
         let loaded = &mut self.loaded;
         for (src, id) in loaded.images.extract_if(|src, _| !keep.contains(src)) {
-            loaded.forgotten_images.insert(src, id);
+            // A `data:` picture's content is its name: it cannot come back as another file, and its name is the whole
+            // picture, so keeping it would grow by every one shown.
+            if !src.starts_with("data:") {
+                loaded.forgotten_images.insert(src, id);
+            }
         }
     }
 
@@ -2473,6 +2477,50 @@ mod tests {
         renderer.set_scene(scene(0)).unwrap();
         assert!(renderer.images.contains_key("p0.png"), "the forgotten picture was not read again");
         assert_eq!(renderer.render_frame(0).unwrap().rgba, first.rgba);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A new `data:` picture every frame (a canvas's `toDataURL` shown in an `<img>`) leaves nothing behind once it is
+    /// forgotten.
+    #[test]
+    fn forgotten_data_pictures_are_not_remembered() {
+        use base64::Engine;
+        let n = IMAGE_BYTES / (16 << 20) + 4;
+        let scene = |i: usize| {
+            let mut png = Vec::new();
+            image::RgbaImage::from_pixel(2048, 2048, image::Rgba([(i * 9) as u8, 0, 0, 255]))
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            let src = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png));
+            let json = format!(
+                r#"{{"width": 64, "height": 64, "fps": 30, "durationInFrames": 1,
+                    "layers": [{{"id": "pic", "type": "image", "src": "{src}", "width": 64, "height": 64}}]}}"#
+            );
+            Scene::from_json(&json, PathBuf::new()).unwrap()
+        };
+        let mut renderer = Renderer::new(scene(0)).unwrap();
+        for i in 1..n {
+            renderer.set_scene(scene(i)).unwrap();
+        }
+        assert!(renderer.loaded.images.len() < n, "nothing was forgotten");
+        assert!(renderer.loaded.forgotten_images.is_empty(), "{} data: pictures remembered", renderer.loaded.forgotten_images.len());
+    }
+
+    /// A forgotten picture whose file changed is drawn from the new file, though Skia still held the old one.
+    #[test]
+    fn a_forgotten_picture_whose_file_changed_is_drawn_anew() {
+        let (dir, n, scene) = slideshow("slideshow-redraw");
+        let mut renderer = Renderer::new(scene(0)).unwrap();
+        let old = renderer.render_frame(0).unwrap();
+        for i in 1..n {
+            renderer.set_scene(scene(i)).unwrap();
+        }
+        assert!(!renderer.images.contains_key("p0.png"));
+        image::RgbaImage::from_pixel(2048, 2048, image::Rgba([0, 0, 255, 255])).save(dir.join("p0.png")).unwrap();
+        renderer.set_scene(scene(0)).unwrap();
+        let new = renderer.render_frame(0).unwrap();
+        assert_ne!(new.rgba, old.rgba);
+        assert_eq!(new.rgba, Renderer::new(scene(0)).unwrap().render_frame(0).unwrap().rgba);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
