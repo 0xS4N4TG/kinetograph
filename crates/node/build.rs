@@ -7,7 +7,8 @@ fn main() {
 
 /// A static ffmpeg built with MSVC (`scripts/build-ffmpeg.sh`) needs the Windows libraries it was built against
 /// (Media Foundation, COM, bcrypt ...). ffmpeg-sys-next links only ffmpeg's own archives when `FFMPEG_DIR` is set,
-/// so the ones named in `Libs.private` of the installed `.pc` files are linked here.
+/// so the ones named in the installed `.pc` files are linked here. A static-only build lists them on `Libs:`, a shared
+/// build on `Libs.private:`.
 #[cfg(feature = "ffmpeg-static")]
 fn windows_system_libraries() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -30,10 +31,10 @@ fn windows_system_libraries() {
             continue;
         };
         for line in text.lines() {
-            let Some(private) = line.strip_prefix("Libs.private:") else {
+            let Some(names) = line.strip_prefix("Libs.private:").or_else(|| line.strip_prefix("Libs:")) else {
                 continue;
             };
-            for token in private.split_whitespace() {
+            for token in names.split_whitespace() {
                 let name = token.strip_prefix("-l").unwrap_or(token);
                 let name = name.strip_suffix(".lib").unwrap_or(name);
                 let ffmpeg_own = ["avutil", "avcodec", "avformat", "avfilter", "avdevice", "swscale", "swresample"];

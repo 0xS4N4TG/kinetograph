@@ -147,6 +147,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - A stylesheet rule that sets `stop-color` or `stop-opacity` on an SVG `<stop>` (`.a { stop-color: var(--brand, #f73) }`) colours the gradient; the stops were black.
 - `mask-image` on an SVG element is a list of layers: a `url(#mask)` and a gradient (`mask-composite: intersect`) mask it, as one `url(#mask)` already did (HyperFrames svg-mask-reveal).
 - Video matting downloads ONNX Runtime from Microsoft's NuGet package (GitHub releases are gone).
+- On Windows, a static-only FFmpeg's system libraries are read from the `Libs:` line of its `.pc` files, where FFmpeg puts them (#180).
 
 ## 0.3.0 (2026-11-03)
 
