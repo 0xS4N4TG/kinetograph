@@ -50,10 +50,11 @@ registerRoot(() => <Composition id="T" component={Tile} durationInFrames={3} fps
 const here = dirname(fileURLToPath(import.meta.url));
 const built = join(here, '..', 'dist', 'cli.js');
 
+// `stdout` is the `--json` document alone; `text` adds stderr, where native libraries (the Vulkan loader on CI) may write.
 const kinetograph = (...argv: string[]) =>
-  new Promise<{ status: number; text: string }>((resolve) => {
+  new Promise<{ status: number; stdout: string; text: string }>((resolve) => {
     execFile(process.execPath, [built, ...argv], { encoding: 'utf8', timeout: 80_000 }, (error, stdout, stderr) =>
-      resolve({ status: error === null ? 0 : ((error as { code?: number }).code ?? 1), text: stdout + stderr }),
+      resolve({ status: error === null ? 0 : ((error as { code?: number }).code ?? 1), stdout, text: stdout + stderr }),
     );
   });
 
@@ -75,7 +76,7 @@ describe.skipIf(!existsSync(built))('fetch-deps --record', () => {
     const r = await kinetograph('fetch-deps', entry, '--record', '--allow-host', '127.0.0.1', '--json');
     expect(r.text).not.toContain('"error"');
     expect(r.status).toBe(0);
-    expect(JSON.parse(r.text).entries).toBe(3);
+    expect(JSON.parse(r.stdout).entries).toBe(3);
     expect(requests.length).toBe(3);
     expect(requests.every((u) => u.includes(TOKEN))).toBe(true);
     const lock = JSON.parse(readFileSync(join(dir, 'kinetograph.lock.json'), 'utf8'));
