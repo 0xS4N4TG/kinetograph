@@ -476,13 +476,7 @@ impl Translator {
                     (Some(up), Some(i)) => up(&i),
                     (_, i) => i,
                 };
-                let bytes = *width as usize * *height as usize * 4;
-                if self.pixel_image_bytes + bytes > PIXEL_IMAGE_BYTES {
-                    self.pixel_images.clear();
-                    self.pixel_image_bytes = 0;
-                }
-                self.pixel_images.insert(key, img.clone());
-                self.pixel_image_bytes += bytes;
+                self.pixel_images.insert(key, img.clone(), *width as usize * *height as usize * 4);
                 crate::profile::add_since("cv_pixels", timer);
                 img
             }
@@ -745,12 +739,14 @@ mod bounded_tests {
         let mut tr = Translator::new(&scene);
         let (width, height) = (512u32, 512u32);
         let frames = 3 * PIXEL_IMAGE_BYTES / (width as usize * height as usize * 4);
+        let one = width as usize * height as usize * 4;
         for frame in 0..frames {
+            tr.begin_frame(&scene);
             let bytes: Vec<u8> = (0..width * height * 4).map(|i| (i as usize + frame) as u8).collect();
             let data: Arc<str> = base64::engine::general_purpose::STANDARD.encode(&bytes).into();
             assert!(tr.canvas_picture(&CanvasSource::Pixels { width, height, data }).is_some());
-            let kept: usize = tr.pixel_images.values().flatten().map(|i| i.width() as usize * i.height() as usize * 4).sum();
-            assert!(kept <= PIXEL_IMAGE_BYTES && kept == tr.pixel_image_bytes, "{kept} bytes kept after frame {frame}");
+            let kept = tr.pixel_images.bytes();
+            assert!(kept <= PIXEL_IMAGE_BYTES + one, "{kept} bytes kept after frame {frame}");
         }
     }
 

@@ -32,6 +32,7 @@ use skia_safe::{
 };
 
 mod canvas2d;
+mod frame_cache;
 mod outer_shadow;
 #[cfg(test)]
 mod fe_image_tests;
@@ -74,10 +75,10 @@ pub type Upload = std::rc::Rc<dyn Fn(&Image) -> Option<Image>>;
 /// The `d` text `Translator::svg_paths` keeps before it starts over.
 const SVG_PATH_CACHE_BYTES: usize = 8 << 20;
 
-/// The pixels of the `ImageData` pictures `Translator::pixel_images` keeps before it starts over.
+/// The pixels of the `ImageData` pictures `Translator::pixel_images` keeps past what the last frame used.
 const PIXEL_IMAGE_BYTES: usize = 64 << 20;
 
-/// The pixels of the Lottie frames `Translator::lottie_last` keeps before it starts over.
+/// The pixels of the Lottie frames `Translator::lottie_last` keeps past what the last frame used.
 const LOTTIE_IMAGE_BYTES: usize = 64 << 20;
 
 pub struct Translator {
@@ -94,10 +95,9 @@ pub struct Translator {
     /// is hashed once for the layer.
     pixel_keys: HashMap<usize, (Arc<str>, String)>,
     /// The `ImageData` pictures drawn, by `pixel_keys` key (a GPU texture each when Skia draws on the GPU), bounded to
-    /// `PIXEL_IMAGE_BYTES` of pixels: a canvas that puts new pixels every frame never draws the same picture twice, so an
-    /// unbounded map grows by every frame drawn.
-    pixel_images: HashMap<String, Option<Image>>,
-    pixel_image_bytes: usize,
+    /// `PIXEL_IMAGE_BYTES` of pixels between frames: a canvas that puts new pixels every frame never draws the same
+    /// picture twice, so an unbounded map grows by every frame drawn.
+    pixel_images: frame_cache::FrameCache<String, Option<Image>>,
     /// The newest version of each stored picture (`stored_pixels`) drawn so far, as an image.
     stored_last: HashMap<Arc<str>, (u64, Option<Image>)>,
     typefaces: HashMap<(u64, u32, Vec<i16>), Option<Typeface>>,
@@ -117,11 +117,10 @@ pub struct Translator {
     mosh_videos: HashMap<String, crate::video::VideoDecoder>,
     mosh_states: HashMap<String, Option<crate::datamosh::MoshState>>,
     gif_pics: HashMap<(String, usize), Option<Image>>,
-    /// The last frame of each Lottie by the pixel size it is drawn at, bounded to `LOTTIE_IMAGE_BYTES` of pixels: a
-    /// Lottie that zooms is drawn at a new size every frame, so an unbounded map grows by every frame drawn.
+    /// The last frame of each Lottie by the pixel size it is drawn at, bounded to `LOTTIE_IMAGE_BYTES` of pixels between
+    /// frames: a Lottie that zooms is drawn at a new size every frame, so an unbounded map grows by every frame drawn.
     #[allow(clippy::type_complexity)]
-    lottie_last: HashMap<(String, u32, u32), ((u64, bool), Image)>,
-    lottie_bytes: usize,
+    lottie_last: frame_cache::FrameCache<(String, u32, u32), ((u64, bool), Image)>,
     /// SVG pictures, parsed once per file (`None`: it could not be read), and painted once per size they are drawn at.
     svg_files: HashMap<String, Option<Rc<crate::svg_picture::Picture>>>,
     svg_pics: HashMap<(String, u32, u32), Option<Image>>,
@@ -231,8 +230,7 @@ impl Translator {
             images: HashMap::new(),
             canvas_pictures: HashMap::new(),
             pixel_keys: HashMap::new(),
-            pixel_images: HashMap::new(),
-            pixel_image_bytes: 0,
+            pixel_images: frame_cache::FrameCache::new(PIXEL_IMAGE_BYTES),
             stored_last: HashMap::new(),
             typefaces: HashMap::new(),
             glyph_paths: HashMap::new(),
@@ -247,8 +245,7 @@ impl Translator {
             mosh_videos: HashMap::new(),
             mosh_states: HashMap::new(),
             gif_pics: HashMap::new(),
-            lottie_last: HashMap::new(),
-            lottie_bytes: 0,
+            lottie_last: frame_cache::FrameCache::new(LOTTIE_IMAGE_BYTES),
             svg_files: HashMap::new(),
             svg_pics: HashMap::new(),
             skip: std::env::var("SKIA_SKIP").unwrap_or_default().split(',').map(str::to_string).collect(),
@@ -298,7 +295,6 @@ impl Translator {
         self.mosh_states.clear();
         self.gif_pics.clear();
         self.lottie_last.clear();
-        self.lottie_bytes = 0;
         self.svg_files.clear();
         self.svg_pics.clear();
         self.fonts_key.clear();
@@ -313,6 +309,8 @@ impl Translator {
 
     pub fn begin_frame(&mut self, scene: &Scene) {
         self.stats = Stats::default();
+        self.pixel_images.begin_frame();
+        self.lottie_last.begin_frame();
         self.base_dir = scene.base_dir.clone();
         if self.fonts_key != scene.fonts {
             self.text = TextEngine::new(&scene.fonts, &scene.base_dir).expect("text engine");
@@ -1782,15 +1780,7 @@ impl Translator {
             self.stats.no("lottie layer (render failed)");
             return;
         };
-        if !self.lottie_last.contains_key(&key) {
-            let bytes = pw as usize * ph as usize * 4;
-            if self.lottie_bytes + bytes > LOTTIE_IMAGE_BYTES {
-                self.lottie_last.clear();
-                self.lottie_bytes = 0;
-            }
-            self.lottie_bytes += bytes;
-        }
-        self.lottie_last.insert(key, (stamp, img.clone()));
+        self.lottie_last.insert(key, (stamp, img.clone()), pw as usize * ph as usize * 4);
         let (iw, ih) = (img.width() as f64, img.height() as f64);
         canvas.save();
         canvas.scale(((size.0 / iw) as f32, (size.1 / ih) as f32));
@@ -2454,12 +2444,43 @@ mod tests {
         let mut s = surface();
         let mut drawn = 0;
         for size in (100..2000).step_by(16) {
+            tr.begin_frame(&scene);
             tr.draw_lottie(s.canvas(), "anims/burst.json", (f64::from(size), f64::from(size)), 0.5, false, comp);
             drawn += size as usize * size as usize * 4;
-            let kept: usize = tr.lottie_last.values().map(|(_, i)| i.width() as usize * i.height() as usize * 4).sum();
-            assert!(kept <= LOTTIE_IMAGE_BYTES && kept == tr.lottie_bytes, "{kept} bytes kept at size {size}");
+            let kept = tr.lottie_last.bytes();
+            assert!(kept <= LOTTIE_IMAGE_BYTES + size as usize * size as usize * 4, "{kept} bytes kept at size {size}");
         }
         assert!(drawn > 3 * LOTTIE_IMAGE_BYTES, "the loop must draw well past the budget ({drawn})");
+        tr.set_host(std::ptr::null_mut());
+    }
+
+    /// Two still Lotties that together pass the budget are painted once, not again every frame.
+    #[test]
+    fn still_lotties_past_the_budget_are_painted_once() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/scenes");
+        let json = r#"{"width": 20, "height": 20, "fps": 30, "durationInFrames": 1,
+            "layers": [{"id": "l", "type": "lottie", "src": "anims/burst.json", "width": 120}]}"#;
+        let scene = Scene::from_json(json, dir).unwrap();
+        let mut host = Renderer::new(scene.clone()).unwrap();
+        let mut tr = Translator::new(&scene);
+        tr.set_host(&mut host);
+        let comp = Comp { alpha: 1.0, blend: SkBlend::SrcOver };
+        let mut s = surface();
+        let sizes = [3000u32, 3008];
+        assert!(sizes.iter().map(|&n| n as usize * n as usize * 4).sum::<usize>() > LOTTIE_IMAGE_BYTES);
+        let mut first = Vec::new();
+        for frame in 0..3 {
+            tr.begin_frame(&scene);
+            for &n in &sizes {
+                tr.draw_lottie(s.canvas(), "anims/burst.json", (f64::from(n), f64::from(n)), 0.5, false, comp);
+                let (_, img) = tr.lottie_last.get(&("anims/burst.json".to_string(), n, n)).expect("kept");
+                if frame == 0 {
+                    first.push(img.unique_id());
+                } else {
+                    assert!(first.contains(&img.unique_id()), "the {n} px frame was painted again in frame {frame}");
+                }
+            }
+        }
         tr.set_host(std::ptr::null_mut());
     }
 
