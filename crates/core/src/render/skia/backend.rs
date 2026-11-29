@@ -274,6 +274,16 @@ impl Renderer {
         }
     }
 
+    /// Drops the pictures Skia read from files (not videos, Lotties or fonts), so that the next frame reads them again.
+    pub(in super::super) fn skia_forget_pictures(&mut self) {
+        if let Some(sk) = &mut self.skia {
+            sk.tr.forget_pictures();
+            if let Some(tr) = sk.inner.as_mut().and_then(|inner| inner.tr.as_mut()) {
+                tr.forget_pictures();
+            }
+        }
+    }
+
     /// Draws `scene` with Skia into the canvas texture (linear, premultiplied, the size of the canvas and its margin).
     pub(in super::super) fn skia_canvas(&mut self, scene: &ResolvedScene) -> Result<Tex> {
         let mut sk = self.skia.take().expect("the Skia backend");

@@ -140,6 +140,9 @@ impl FileId {
 pub(super) struct Loaded {
     pub(super) fonts: BTreeMap<String, FileId>,
     pub(super) images: HashMap<String, FileId>,
+    /// The pictures `Renderer::bound_images` forgot, by the file each was read from: a name that comes back standing
+    /// for another file is a rebinding, as if it had been held all along.
+    pub(super) forgotten_images: HashMap<String, FileId>,
     pub(super) lotties: HashMap<String, FileId>,
     pub(super) videos: HashMap<String, FileId>,
     pub(super) gifs: HashMap<String, FileId>,
@@ -236,7 +239,7 @@ pub(super) fn read_assets(scene: &Scene, loaded: &Loaded, has_text: bool) -> Res
         match loaded.images.get(&src) {
             Some(held) if *held == id => continue,
             Some(_) => rebound = true,
-            None => {}
+            None => rebound |= loaded.forgotten_images.get(&src).is_some_and(|forgot| *forgot != id),
         }
         let image = read_image(&scene.base_dir, &src)?;
         images.push((src, id, image));

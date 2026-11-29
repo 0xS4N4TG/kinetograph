@@ -304,6 +304,13 @@ impl Translator {
         self.fonts_key.clear();
     }
 
+    /// Forgets the pictures read from files (`images` and the SVG pictures), so that they are read again.
+    pub fn forget_pictures(&mut self) {
+        self.images.clear();
+        self.svg_files.clear();
+        self.svg_pics.clear();
+    }
+
     pub fn begin_frame(&mut self, scene: &Scene) {
         self.stats = Stats::default();
         self.base_dir = scene.base_dir.clone();
