@@ -5,7 +5,6 @@ import { RootProvider } from 'fumadocs-ui/provider/next';
 import type * as PageTree from 'fumadocs-core/page-tree';
 import type { ReactNode } from 'react';
 
-import cli from '../../../cli/package.json';
 
 import { GithubStars } from '@/components/github-stars';
 import { SearchPreload } from '@/components/search-preload';
@@ -63,7 +62,6 @@ export async function DocsFrame({
                 className="flex items-center justify-between rounded-lg border bg-fd-secondary/50 px-3 py-2 text-sm text-fd-muted-foreground transition-colors hover:text-cobalt"
               >
                 <span>npm i kinetograph</span>
-                <span className="font-jb text-xs tabular-nums">v{cli.version}</span>
               </a>
               <GithubStars initial={counts} className="w-full rounded-lg border bg-fd-secondary/50 px-3 py-2 text-sm text-fd-muted-foreground" />
             </div>
