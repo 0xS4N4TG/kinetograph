@@ -77,6 +77,9 @@ const SVG_PATH_CACHE_BYTES: usize = 8 << 20;
 /// The pixels of the `ImageData` pictures `Translator::pixel_images` keeps before it starts over.
 const PIXEL_IMAGE_BYTES: usize = 64 << 20;
 
+/// The pixels of the Lottie frames `Translator::lottie_last` keeps before it starts over.
+const LOTTIE_IMAGE_BYTES: usize = 64 << 20;
+
 pub struct Translator {
     pub upload: Option<Upload>,
     pub text: TextEngine,
@@ -114,8 +117,11 @@ pub struct Translator {
     mosh_videos: HashMap<String, crate::video::VideoDecoder>,
     mosh_states: HashMap<String, Option<crate::datamosh::MoshState>>,
     gif_pics: HashMap<(String, usize), Option<Image>>,
+    /// The last frame of each Lottie by the pixel size it is drawn at, bounded to `LOTTIE_IMAGE_BYTES` of pixels: a
+    /// Lottie that zooms is drawn at a new size every frame, so an unbounded map grows by every frame drawn.
     #[allow(clippy::type_complexity)]
     lottie_last: HashMap<(String, u32, u32), ((u64, bool), Image)>,
+    lottie_bytes: usize,
     /// SVG pictures, parsed once per file (`None`: it could not be read), and painted once per size they are drawn at.
     svg_files: HashMap<String, Option<Rc<crate::svg_picture::Picture>>>,
     svg_pics: HashMap<(String, u32, u32), Option<Image>>,
@@ -242,6 +248,7 @@ impl Translator {
             mosh_states: HashMap::new(),
             gif_pics: HashMap::new(),
             lottie_last: HashMap::new(),
+            lottie_bytes: 0,
             svg_files: HashMap::new(),
             svg_pics: HashMap::new(),
             skip: std::env::var("SKIA_SKIP").unwrap_or_default().split(',').map(str::to_string).collect(),
@@ -291,6 +298,7 @@ impl Translator {
         self.mosh_states.clear();
         self.gif_pics.clear();
         self.lottie_last.clear();
+        self.lottie_bytes = 0;
         self.svg_files.clear();
         self.svg_pics.clear();
         self.fonts_key.clear();
@@ -1767,6 +1775,14 @@ impl Translator {
             self.stats.no("lottie layer (render failed)");
             return;
         };
+        if !self.lottie_last.contains_key(&key) {
+            let bytes = pw as usize * ph as usize * 4;
+            if self.lottie_bytes + bytes > LOTTIE_IMAGE_BYTES {
+                self.lottie_last.clear();
+                self.lottie_bytes = 0;
+            }
+            self.lottie_bytes += bytes;
+        }
         self.lottie_last.insert(key, (stamp, img.clone()));
         let (iw, ih) = (img.width() as f64, img.height() as f64);
         canvas.save();
@@ -2415,6 +2431,29 @@ mod tests {
         let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Premul, None);
         assert!(s.read_pixels(&info, &mut px, 4, (x, y)));
         px[3]
+    }
+
+    /// A Lottie drawn at a new size every frame (a zoom) leaves the cache bounded, not one frame per size drawn.
+    #[test]
+    fn the_lottie_frame_cache_stays_within_its_budget() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/scenes");
+        let json = r#"{"width": 20, "height": 20, "fps": 30, "durationInFrames": 1,
+            "layers": [{"id": "l", "type": "lottie", "src": "anims/burst.json", "width": 120}]}"#;
+        let scene = Scene::from_json(json, dir).unwrap();
+        let mut host = Renderer::new(scene.clone()).unwrap();
+        let mut tr = Translator::new(&scene);
+        tr.set_host(&mut host);
+        let comp = Comp { alpha: 1.0, blend: SkBlend::SrcOver };
+        let mut s = surface();
+        let mut drawn = 0;
+        for size in (100..2000).step_by(16) {
+            tr.draw_lottie(s.canvas(), "anims/burst.json", (f64::from(size), f64::from(size)), 0.5, false, comp);
+            drawn += size as usize * size as usize * 4;
+            let kept: usize = tr.lottie_last.values().map(|(_, i)| i.width() as usize * i.height() as usize * 4).sum();
+            assert!(kept <= LOTTIE_IMAGE_BYTES && kept == tr.lottie_bytes, "{kept} bytes kept at size {size}");
+        }
+        assert!(drawn > 3 * LOTTIE_IMAGE_BYTES, "the loop must draw well past the budget ({drawn})");
+        tr.set_host(std::ptr::null_mut());
     }
 
     /// Paths that differ on every frame (a projected globe) leave the cache bounded, not one entry per frame drawn.
