@@ -23,7 +23,7 @@ async function copy(): Promise<{ shim: Shim; track: ReturnType<typeof vi.fn>; gp
   vi.resetModules();
   const shim = await import('../src/shim/webgpu-dawn.js');
   const track = vi.fn(<T,>(work: Promise<T>) => work);
-  const gpu = shim.installDawn({ track, rasterize: () => null });
+  const gpu = shim.installDawn({ track: track as <T>(work: Promise<T>) => Promise<T>, rasterize: () => null });
   return { shim, track, gpu };
 }
 
