@@ -49,7 +49,7 @@ use flatten::{
 };
 pub(crate) use flatten::{char_matrix, char_style};
 pub(crate) use lottie::lottie_pixels;
-use assets::{Loaded, NewAssets, filter_image_sources, read_assets};
+use assets::{Loaded, NewAssets, filter_image_sources, image_sources, read_assets};
 #[cfg(test)]
 pub(crate) use assets::load_images;
 #[cfg(test)]
@@ -62,6 +62,11 @@ const SHAPE_TOLERANCE: f64 = 0.1;
 /// How many bytes of finished layer textures the layer cache keeps from one
 /// frame to the next (`cache.rs`).
 const CACHE_BYTES: u64 = 1 << 30;
+
+/// The decoded pictures a renderer keeps (`Renderer::images`) beyond those of the scene it draws: past this it forgets
+/// the others, and reads one again if a later scene names it. A slideshow names a new picture every few frames, and a
+/// renderer that kept them all grew by every picture of the run.
+const IMAGE_BYTES: usize = 256 << 20;
 
 /// Tightly packed RGBA8, straight alpha, sRGB-encoded (or yuv420p planes, from a renderer set to them: `set_yuv420`).
 pub struct Frame {
@@ -333,6 +338,7 @@ impl Renderer {
         self.scene = scene;
         self.add_shaders();
         self.add_filter_images();
+        self.bound_images();
         Ok(())
     }
 
@@ -341,14 +347,33 @@ impl Renderer {
         &self.scene
     }
 
+    /// Forgets the decoded pictures the scene does not name once they hold more than `IMAGE_BYTES`. A forgotten picture
+    /// is forgotten as loaded too, so a scene that names it again reads it again, as a new renderer would.
+    fn bound_images(&mut self) {
+        if self.images.values().map(|i| i.data.data().len()).sum::<usize>() <= IMAGE_BYTES {
+            return;
+        }
+        let keep: HashSet<String> = image_sources(&self.scene).into_iter().collect();
+        self.images.retain(|src, _| keep.contains(src));
+        let loaded = &mut self.loaded;
+        for (src, id) in loaded.images.extract_if(|src, _| !keep.contains(src)) {
+            // A `data:` picture's content is its name: it cannot come back as another file, and its name is the whole
+            // picture, so keeping it would grow by every one shown.
+            if !src.starts_with("data:") {
+                loaded.forgotten_images.insert(src, id);
+            }
+        }
+    }
+
     /// Keeps what `read_assets` read.
     fn install_assets(&mut self, fresh: NewAssets) {
         // Skia reads picture and video files itself and keeps what it read, by name: a name that now means another
-        // file (or a file that changed) must be read again.
-        if fresh.text.is_some()
-            || !(fresh.images.is_empty() && fresh.lotties.is_empty() && fresh.videos.is_empty() && fresh.gifs.is_empty())
-        {
+        // file (or a file that changed) must be read again. New pictures alone drop only Skia's pictures, so a picture
+        // read again after `bound_images` forgot it does not reopen the videos and repaint the Lotties.
+        if fresh.text.is_some() || !(fresh.lotties.is_empty() && fresh.videos.is_empty() && fresh.gifs.is_empty()) {
             self.skia_forget_files();
+        } else if !fresh.images.is_empty() {
+            self.skia_forget_pictures();
         }
         if let Some(text) = fresh.text {
             self.text = text;
@@ -359,6 +384,7 @@ impl Renderer {
             // The `feImage` copy, if any, is of the file this name stood for.
             self.compositor.forget_filter_image(&src);
             self.images.insert(src.clone(), image);
+            self.loaded.forgotten_images.remove(&src);
             self.loaded.images.insert(src, id);
         }
         for (src, id, lottie) in fresh.lotties {
@@ -2414,6 +2440,113 @@ fn canvas_layer(id: &str, size: (f64, f64), ops: &std::sync::Arc<Vec<canvas::Can
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// `n` pictures of 16 MiB each, decoded (more than `IMAGE_BYTES` together), in a new folder `name`, and a scene
+    /// showing the picture `i`.
+    fn slideshow(name: &str) -> (PathBuf, usize, impl Fn(usize) -> Scene) {
+        let dir = std::env::temp_dir().join(format!("kinetograph-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let n = IMAGE_BYTES / (16 << 20) + 4;
+        for i in 0..n {
+            image::RgbaImage::from_pixel(2048, 2048, image::Rgba([(i * 9) as u8, 0, 0, 255]))
+                .save(dir.join(format!("p{i}.png")))
+                .unwrap();
+        }
+        let base = dir.clone();
+        let scene = move |i: usize| {
+            let json = format!(
+                r#"{{"width": 64, "height": 64, "fps": 30, "durationInFrames": 1,
+                    "layers": [{{"id": "pic", "type": "image", "src": "p{i}.png", "width": 64, "height": 64}}]}}"#
+            );
+            Scene::from_json(&json, base.clone()).unwrap()
+        };
+        (dir, n, scene)
+    }
+
+    #[test]
+    fn a_slideshow_keeps_a_bounded_number_of_pictures() {
+        let (dir, n, scene) = slideshow("slideshow");
+        let mut renderer = Renderer::new(scene(0)).unwrap();
+        let first = renderer.render_frame(0).unwrap();
+        for i in 1..n {
+            renderer.set_scene(scene(i)).unwrap();
+        }
+        let held: usize = renderer.images.values().map(|i| i.data.data().len()).sum();
+        assert!(held <= IMAGE_BYTES, "{held} bytes of pictures held after {n} pictures");
+        assert!(!renderer.images.contains_key("p0.png"));
+        // A picture it forgot is read again.
+        renderer.set_scene(scene(0)).unwrap();
+        assert!(renderer.images.contains_key("p0.png"), "the forgotten picture was not read again");
+        assert_eq!(renderer.render_frame(0).unwrap().rgba, first.rgba);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A new `data:` picture every frame (a canvas's `toDataURL` shown in an `<img>`) leaves nothing behind once it is
+    /// forgotten.
+    #[test]
+    fn forgotten_data_pictures_are_not_remembered() {
+        use base64::Engine;
+        let n = IMAGE_BYTES / (16 << 20) + 4;
+        let scene = |i: usize| {
+            let mut png = Vec::new();
+            image::RgbaImage::from_pixel(2048, 2048, image::Rgba([(i * 9) as u8, 0, 0, 255]))
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            let src = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png));
+            let json = format!(
+                r#"{{"width": 64, "height": 64, "fps": 30, "durationInFrames": 1,
+                    "layers": [{{"id": "pic", "type": "image", "src": "{src}", "width": 64, "height": 64}}]}}"#
+            );
+            Scene::from_json(&json, PathBuf::new()).unwrap()
+        };
+        let mut renderer = Renderer::new(scene(0)).unwrap();
+        for i in 1..n {
+            renderer.set_scene(scene(i)).unwrap();
+        }
+        assert!(renderer.loaded.images.len() < n, "nothing was forgotten");
+        assert!(renderer.loaded.forgotten_images.is_empty(), "{} data: pictures remembered", renderer.loaded.forgotten_images.len());
+    }
+
+    /// A forgotten picture whose file changed is drawn from the new file, though Skia still held the old one.
+    #[test]
+    fn a_forgotten_picture_whose_file_changed_is_drawn_anew() {
+        let (dir, n, scene) = slideshow("slideshow-redraw");
+        let mut renderer = Renderer::new(scene(0)).unwrap();
+        let old = renderer.render_frame(0).unwrap();
+        for i in 1..n {
+            renderer.set_scene(scene(i)).unwrap();
+        }
+        assert!(!renderer.images.contains_key("p0.png"));
+        image::RgbaImage::from_pixel(2048, 2048, image::Rgba([0, 0, 255, 255])).save(dir.join("p0.png")).unwrap();
+        renderer.set_scene(scene(0)).unwrap();
+        let new = renderer.render_frame(0).unwrap();
+        assert_ne!(new.rgba, old.rgba);
+        assert_eq!(new.rgba, Renderer::new(scene(0)).unwrap().render_frame(0).unwrap().rgba);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A forgotten picture whose file changed before its name came back is another file under a held name, as it would
+    /// be had the renderer kept it: the layer cache must be emptied.
+    #[test]
+    fn a_forgotten_picture_whose_file_changed_is_rebound() {
+        let (dir, n, scene) = slideshow("slideshow-rebound");
+        let mut renderer = Renderer::new(scene(0)).unwrap();
+        for i in 1..n {
+            renderer.set_scene(scene(i)).unwrap();
+        }
+        assert!(!renderer.images.contains_key("p0.png"));
+        image::RgbaImage::from_pixel(64, 64, image::Rgba([0, 0, 255, 255])).save(dir.join("p0.png")).unwrap();
+        assert!(read_assets(&scene(0), &renderer.loaded, true).unwrap().rebound);
+        // The same file again is not.
+        let (dir2, _, scene2) = slideshow("slideshow-same");
+        let mut renderer = Renderer::new(scene2(0)).unwrap();
+        for i in 1..n {
+            renderer.set_scene(scene2(i)).unwrap();
+        }
+        assert!(!read_assets(&scene2(0), &renderer.loaded, true).unwrap().rebound);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
+    }
+
     #[test]
     fn only_a_sweep_and_a_corner_pin_need_the_layer_box() {
         let dots = |order| {

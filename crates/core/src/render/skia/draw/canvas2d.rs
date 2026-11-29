@@ -460,7 +460,7 @@ impl Translator {
                         key
                     }
                 };
-                if let Some(i) = self.images.get(&key) {
+                if let Some(i) = self.pixel_images.get(&key) {
                     return i.clone();
                 }
                 let img = crate::canvas::pixels(*width, *height, data).ok().and_then(|d| {
@@ -476,7 +476,7 @@ impl Translator {
                     (Some(up), Some(i)) => up(&i),
                     (_, i) => i,
                 };
-                self.images.insert(key, img.clone());
+                self.pixel_images.insert(key, img.clone(), *width as usize * *height as usize * 4);
                 crate::profile::add_since("cv_pixels", timer);
                 img
             }
@@ -730,6 +730,25 @@ fn insert_bounded<K: std::hash::Hash + Eq, V>(map: &mut HashMap<K, V>, cap: usiz
 #[cfg(test)]
 mod bounded_tests {
     use super::*;
+
+    /// A canvas that puts new pixels every frame (generative noise) leaves the cache bounded, not one picture per frame.
+    #[test]
+    fn the_image_data_cache_stays_within_its_budget() {
+        use base64::Engine;
+        let scene = Scene::from_json(r#"{"width": 20, "height": 20, "fps": 30, "durationInFrames": 1, "layers": []}"#, PathBuf::new()).unwrap();
+        let mut tr = Translator::new(&scene);
+        let (width, height) = (512u32, 512u32);
+        let frames = 3 * PIXEL_IMAGE_BYTES / (width as usize * height as usize * 4);
+        let one = width as usize * height as usize * 4;
+        for frame in 0..frames {
+            tr.begin_frame(&scene);
+            let bytes: Vec<u8> = (0..width * height * 4).map(|i| (i as usize + frame) as u8).collect();
+            let data: Arc<str> = base64::engine::general_purpose::STANDARD.encode(&bytes).into();
+            assert!(tr.canvas_picture(&CanvasSource::Pixels { width, height, data }).is_some());
+            let kept = tr.pixel_images.bytes();
+            assert!(kept <= PIXEL_IMAGE_BYTES + one, "{kept} bytes kept after frame {frame}");
+        }
+    }
 
     #[test]
     fn a_cache_keyed_by_canvas_does_not_grow_without_bound() {
