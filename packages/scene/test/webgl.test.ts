@@ -93,6 +93,24 @@ describe('the recording WebGL context', () => {
     expect(Object.keys(gl.content().programs)).toHaveLength(1);
   });
 
+  it('records new attribute locations after a relink and keeps the earlier draw intact', () => {
+    const { gl, program } = setup();
+    gl.drawArrays(GL.TRIANGLES, 0, 3);
+
+    gl.bindAttribLocation(program, 3, 'p');
+    gl.linkProgram(program);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 2, GL.FLOAT, false, 0, 0);
+    gl.drawArrays(GL.TRIANGLES, 0, 3);
+
+    const { ops, programs } = gl.content();
+    const [before, after] = ops;
+    if (before?.op !== 'draw' || after?.op !== 'draw') throw new Error('expected two draws');
+    expect(after.program).not.toBe(before.program);
+    expect(programs[before.program]!.attributes).toEqual({ p: 0 });
+    expect(programs[after.program]!.attributes).toEqual({ p: 3 });
+  });
+
   it('shows its last picture again in a frame that issues no draw or clear, and the frame that draws replaces it', () => {
     const { gl } = setup();
     expect(gl.drawn).toBe(false);
