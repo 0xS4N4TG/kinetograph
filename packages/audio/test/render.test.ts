@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   analyzeAudio,
@@ -6,6 +8,7 @@ import {
   onFrame,
   renderAudio,
   type AudioClipTimeline,
+  type OnFrameCallback,
 } from '../src/index.js';
 import { peakBetween, sine, writeWav } from './helpers.js';
 
@@ -99,6 +102,31 @@ describe('renderAudio with onFrame', () => {
   it('renders silence for nothing', async () => {
     const pcm = await renderAudio({ fps: FPS, first: 0, last: 29, clips: [] });
     expect(peakBetween(pcm.channels[0]!, RATE, 0, 1)).toBe(0);
+  });
+
+  // getChannelData() is a view of the rendered buffer's native memory, which later renders reuse once that buffer is
+  // collected. The test collects garbage between renders so that happens every time, not only when V8 chooses to.
+  it('keeps the samples of a mix while later renders run', async () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const tone = (freq: number): OnFrameCallback => (ctx, t) => {
+      const osc = ctx.createOscillator();
+      osc.frequency.value = freq;
+      osc.connect(ctx.destination);
+      osc.start(t);
+    };
+    onFrame(0, tone(440));
+    const pcm = await renderAudio({ fps: FPS, first: 0, last: 29, clips: [] });
+    const kept = Float32Array.from(pcm.channels[0]!);
+    for (let i = 0; i < 60; i++) {
+      gc();
+      // The buffer's native memory goes in its finalizer, which runs after the collection, on a later turn.
+      await new Promise((resolve) => setImmediate(resolve));
+      clearOnFrame();
+      onFrame(0, tone(1000 + i));
+      await renderAudio({ fps: FPS, first: 0, last: 29, clips: [] });
+    }
+    expect(Buffer.from(pcm.channels[0]!.buffer).equals(Buffer.from(kept.buffer))).toBe(true);
   });
 });
 

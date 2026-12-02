@@ -20,6 +20,10 @@ export interface AudioPcm {
 
 const CHANNELS = 2;
 
+// getChannelData() is a view of the AudioBuffer's native memory, which later renders reuse once the buffer is collected.
+// The mix is the whole render (gigabytes for a long one), so each returned view keeps its buffer alive instead of being copied.
+const keepRendered = new WeakMap<Float32Array, AudioBuffer>();
+
 /**
  * Renders the audio of frames `first..=last` as one `OfflineAudioContext`: time 0 is the start of frame `first`. It
  * calls each `onFrame` callback registered for a frame in the range with `time = (frame - first) / fps`, and plays
@@ -87,7 +91,11 @@ export async function renderAudio(options: {
     for (const problem of graph.problems) console.warn(`page audio: ${problem}`);
   }
   const channels: Float32Array[] = [];
-  for (let c = 0; c < rendered.numberOfChannels; c++) channels.push(rendered.getChannelData(c));
+  for (let c = 0; c < rendered.numberOfChannels; c++) {
+    const view = rendered.getChannelData(c);
+    keepRendered.set(view, rendered);
+    channels.push(view);
+  }
   if (fx.tracks.length > 0 || fx.master !== null) await mixHfFx(fx, channels, { fps, first, last, sampleRate, load });
   return { sampleRate: rendered.sampleRate, channels };
 }
@@ -282,7 +290,7 @@ async function mixHfFx(
     }
     const rendered = await ctx.startRendering();
     let planes: Float32Array[] = [];
-    for (let c = 0; c < rendered.numberOfChannels; c++) planes.push(rendered.getChannelData(c));
+    for (let c = 0; c < rendered.numberOfChannels; c++) planes.push(rendered.getChannelData(c).slice());
     let tail = 0;
     if (track.chain !== null) {
       planes = await runFxChain(planes, sampleRate, track.chain, track.lanes, { scheduledAt: 0, elapsed: start / fps - track.fx.start });
