@@ -16,7 +16,7 @@ import { netFetch } from './net-store.js';
 import { pendingMediaLoads, reportMediaIssue } from './media.js';
 import { OffscreenCanvasShim, rasterizeCanvas } from './canvas.js';
 import { dawnGlobals, dawnRequested, installDawn } from './webgpu-dawn.js';
-import { DOMParserShim, DocumentShim, HTMLFormElementShim, HTMLTemplateElementShim, NodeFilterShim, NodeIteratorShim, TreeWalkerShim, XMLSerializerShim, installDocumentMembers } from './document.js';
+import { DOMParserShim, DocumentShim, HTMLFormElementShim, HTMLIFrameElementShim, HTMLTemplateElementShim, NodeFilterShim, NodeIteratorShim, TreeWalkerShim, XMLSerializerShim, installDocumentMembers } from './document.js';
 import { XmlElement } from './xml.js';
 import { AttrShim, NamedNodeMapShim } from './attributes.js';
 import { DomElement, DomFragment, DomNodeBase, DomText, domElementFor, domTextFor, isDomElementShim, selectorContextOf, setImageLoader, setImagePictureReader, setImageSizeReader, setProjectFileResolver } from './element.js';
@@ -792,6 +792,7 @@ export function installDomGlobals(): void {
   define(g, 'DocumentFragment', DomFragment);
   define(g, 'HTMLTemplateElement', HTMLTemplateElementShim);
   define(g, 'HTMLFormElement', HTMLFormElementShim);
+  define(g, 'HTMLIFrameElement', HTMLIFrameElementShim);
   define(g, 'NamedNodeMap', NamedNodeMapShim);
   define(g, 'Attr', AttrShim);
   define(g, 'NodeFilter', NodeFilterShim);
