@@ -449,7 +449,8 @@ export async function runFxChain(
   const out: Float32Array[] = [];
   for (let c = 0; c < channels; c++) {
     const data = rendered.getChannelData(c);
-    out.push(latency === 0 ? data : data.subarray(latency, latency + frames));
+    // A copy, as in render.ts: the view's memory goes with `rendered`.
+    out.push(latency === 0 ? data.slice() : data.slice(latency, latency + frames));
   }
   return out;
 }
