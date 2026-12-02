@@ -3,7 +3,7 @@
 // the host tree, `getComputedStyle`, the observers. There is no network and no clock: remote URLs fail with a message
 // that says so. `<canvas>` is the native 2D canvas (`./canvas.ts`). Installed in Node only where the globals are missing.
 
-import { KeyboardEventShim, MouseEventShim, PointerEventShim, ProgressEventShim, UIEventShim, WheelEventShim } from './events.js';
+import { ErrorEventShim, KeyboardEventShim, MouseEventShim, PointerEventShim, ProgressEventShim, UIEventShim, WheelEventShim } from './events.js';
 import { AnimationEffectShim, AnimationPlaybackEventShim, AnimationShim, AnimationTimelineShim, animationsOf, DocumentTimelineShim, documentTimeline, KeyframeEffectShim } from './animations.js';
 import { readFile } from 'node:fs/promises';
 import { readFileSync, existsSync } from 'node:fs';
@@ -11,10 +11,11 @@ import { resolveObjectURL } from 'node:buffer';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CANVAS_SOURCE, CanvasContext2D, CanvasGradient, CanvasPattern, ImageData, Path2D, GL, GL2, WebGLContext, createGpu, GPU_GLOBALS, pictureOf, type CanvasPicture } from '@kinetographdev/scene';
-import { resolveDocumentUrl, resolveProjectFile, resolveCachedRemoteFile, sameOriginPath } from '../environment.js';
+import { DOCUMENT_URL, resolveDocumentUrl, resolveProjectFile, resolveCachedRemoteFile, sameOriginPath } from '../environment.js';
 import { netFetch } from './net-store.js';
 import { pendingMediaLoads, reportMediaIssue } from './media.js';
-import { OffscreenCanvasShim, rasterizeCanvas, webgpuDeviceInfo } from './canvas.js';
+import { OffscreenCanvasShim, rasterizeCanvas } from './canvas.js';
+import { dawnGlobals, dawnRequested, installDawn } from './webgpu-dawn.js';
 import { DOMParserShim, DocumentShim, HTMLFormElementShim, HTMLIFrameElementShim, HTMLTemplateElementShim, NodeFilterShim, NodeIteratorShim, TreeWalkerShim, XMLSerializerShim, installDocumentMembers } from './document.js';
 import { XmlElement } from './xml.js';
 import { AttrShim, NamedNodeMapShim } from './attributes.js';
@@ -443,6 +444,27 @@ export function trackPending<T>(work: Promise<T>): Promise<T> {
   });
 }
 
+let readbacksInFlight = 0;
+
+/** The part of `pendingFetches` that is a GPU readback (`trackReadback`). */
+export function pendingReadbacks(): number {
+  return readbacksInFlight;
+}
+
+/**
+ * Counts `work`, the end of a read of the GPU's results (`mapAsync`, `onSubmittedWorkDone`), as a fetch in flight, so a frame waits for it,
+ * but not as a load: nothing waited for here is a reason to run the animation-frame callbacks again (`pendingReadbacks`), as a browser
+ * runs them once per frame whatever the page awaits, so a page that adds to a rotation in one moves by one step per frame.
+ */
+export function trackReadback<T>(work: Promise<T>): Promise<T> {
+  inFlight++;
+  readbacksInFlight++;
+  return work.finally(() => {
+    inFlight--;
+    readbacksInFlight--;
+  });
+}
+
 function makeFetch(real: typeof fetch): typeof fetch {
   const answer = makeAnswer(real);
   return (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
@@ -634,7 +656,43 @@ function webglGlobal(version: 1 | 2): typeof WebGLContext {
   return Object.assign(constructor, GL, version === 2 ? GL2 : {});
 }
 
+/**
+ * The page's `location`, shared by `window` and `document` and built from the document's URL, so it agrees with what
+ * a script reads back from `src` and `href`. Navigating is not supported: `assign`, `replace`, `reload` and setting
+ * `href` or any other part of the URL warn and change nothing.
+ */
+const pageLocation = (() => {
+  const url = new URL(DOCUMENT_URL);
+  const refuse = (what: string) => () => reportMediaIssue(`location.${what}: navigating is not supported; the page stays where it is`);
+  const location: Record<string, unknown> = {
+    origin: url.origin,
+    // A DOMStringList: a top-level page has no ancestors.
+    ancestorOrigins: { length: 0, item: () => null, contains: () => false, [Symbol.iterator]: [][Symbol.iterator] },
+    assign: refuse('assign'), replace: refuse('replace'), reload: refuse('reload'),
+    toString: () => url.href,
+  };
+  for (const part of ['href', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'] as const) {
+    Object.defineProperty(location, part, { get: () => url[part], set: refuse(part), enumerable: true });
+  }
+  return location;
+})();
+
 /** Puts `window`, `document`, `Image`, `matchMedia`, the observers and a project-files-only `fetch` on the global object. */
+/**
+ * Dawn for this thread, or null when it cannot start here (no binary for the platform, one that does not load, no adapter): the built-in WebGPU
+ * layer then draws, said once, for a host that did not decide before it ran (the CLI and Studio do, `prepareCliDawn`). `KINETOGRAPH_WEBGPU=builtin`
+ * is set in this thread's environment, so its canvases take the built-in context too.
+ */
+function installDawnOrBuiltin(): unknown {
+  try {
+    return installDawn({ track: trackPending, trackReadback, rasterize: rasterizeCanvas });
+  } catch (error) {
+    process.env.KINETOGRAPH_WEBGPU = 'builtin';
+    process.stderr.write(`warning: WebGPU through Dawn cannot be used here, so the built-in WebGPU layer draws instead: ${(error as Error).message.replace(/^Dawn: /, '')}\n`);
+    return null;
+  }
+}
+
 export function installDomGlobals(): void {
   const g = globalThis as Record<string, unknown>;
   setImageSizeReader(imageSizeAt);
@@ -676,11 +734,7 @@ export function installDomGlobals(): void {
   define(g, 'requestIdleCallback', (callback: (deadline: object) => void) =>
     (g.setTimeout as typeof setTimeout)(() => callback({ didTimeout: false, timeRemaining: () => 50 }), 1) as unknown as number);
   define(g, 'cancelIdleCallback', (id: number) => (g.clearTimeout as typeof clearTimeout)(id));
-  define(g, 'location', {
-    href: 'http://localhost/', origin: 'http://localhost', protocol: 'http:', host: 'localhost', hostname: 'localhost',
-    port: '', pathname: '/', search: '', hash: '', assign() {}, replace() {}, reload() {},
-    toString() { return 'http://localhost/'; },
-  });
+  define(g, 'location', pageLocation);
   // In memory and empty at every start: Node's own (when it has one) is a file, which would make a frame depend on a previous run.
   define(g, 'localStorage', new LocalStorage(), true);
   define(g, 'sessionStorage', new LocalStorage(), true);
@@ -695,7 +749,9 @@ export function installDomGlobals(): void {
   define(g, 'WebGLRenderingContext', webglGlobal(1));
   define(g, 'WebGL2RenderingContext', webglGlobal(2));
   // `navigator.gpu` records (packages/scene/src/webgpu.ts); the canvas's 'webgpu' context is made by `getContext`.
-  for (const [name, value] of Object.entries(GPU_GLOBALS)) define(g, name, value);
+  // KINETOGRAPH_WEBGPU=dawn: the page gets Dawn's own objects (webgpu-dawn.ts).
+  const dawn = dawnRequested() ? installDawnOrBuiltin() : null;
+  for (const [name, value] of Object.entries(dawn === null ? GPU_GLOBALS : dawnGlobals())) define(g, name, value);
   const navigator = (g.navigator ??= {}) as Record<string, unknown>;
   Object.defineProperty(navigator, 'hardwareConcurrency', { value: HARDWARE_CONCURRENCY, configurable: true, enumerable: true });
   // A camera, a microphone or a screen is not there to capture: the request is refused at once (a page that waits for the
@@ -714,7 +770,7 @@ export function installDomGlobals(): void {
       enumerable: false,
     });
   }
-  if (!('gpu' in navigator)) Object.defineProperty(navigator, 'gpu', { value: createGpu({ rasterize: rasterizeCanvas, info: webgpuDeviceInfo }), configurable: true, enumerable: false });
+  if (!('gpu' in navigator)) Object.defineProperty(navigator, 'gpu', { value: dawn ?? createGpu({ rasterize: rasterizeCanvas }), configurable: true, enumerable: false });
   define(g, 'CanvasGradient', CanvasGradient);
   define(g, 'CanvasPattern', CanvasPattern);
   define(g, 'Path2D', Path2D);
@@ -768,6 +824,7 @@ export function installDomGlobals(): void {
   define(g, 'PointerEvent', PointerEventShim);
   define(g, 'WheelEvent', WheelEventShim);
   define(g, 'ProgressEvent', ProgressEventShim);
+  define(g, 'ErrorEvent', ErrorEventShim);
   define(g, 'KeyboardEvent', KeyboardEventShim);
 
   // `fetch` of project files only. The real one stays reachable for the font downloads, which are explicit and cached.
@@ -821,6 +878,7 @@ export function installDomGlobals(): void {
   define(g, 'CSSStyleDeclaration', CSSStyleDeclarationShim);
   define(g, 'Text', DomText);
   installDocumentMembers(doc, define);
+  define(doc, 'location', pageLocation);
   define(doc, 'getElementById', function (this: unknown, id: string) {
     return this instanceof DocumentShim ? this.getElementById(id) : (documentQuery(`#${CSS_ESCAPE(String(id))}`, true)[0] ?? null);
   });
