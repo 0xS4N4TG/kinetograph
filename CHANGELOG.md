@@ -84,6 +84,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - `firstChild`, `lastChild`, `nextSibling` and `previousSibling` are on `Node.prototype`, so a getter taken from it (as Svelte's runtime does) reads elements and text nodes alike.
 - A `setTimeout` made while a frame is held open waits while a message (`postMessage`, a `MessageChannel` port) is still being delivered, so a page that presents from a posted task is not cut short by its own watchdog timeout.
 - The bundle takes `react-dom` from the CLI, as it takes `react`, so a project whose own `react-dom` is another patch version no longer fails with "Incompatible React versions".
+- `window.HTMLIFrameElement` exists, and `<iframe>` elements pass `instanceof` it, so a page that renders with `react-dom` no longer throws on its first commit.
 - A page's timeout that re-arms itself from its own callback no longer keeps a held frame firing for ever.
 - A `<video>` the page plays itself is not re-seeked by the clip loop.
 - `element.attributes` answers named properties, as a `NamedNodeMap` does.
