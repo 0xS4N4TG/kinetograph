@@ -44,13 +44,14 @@ export interface PageGraphOptions {
 
 /**
  * Registers the calls with `ctx` (before `startRendering`). The returned promise settles when the last has been
- * applied, with the calls that failed in `problems` (a node the page used that the mix lacks); await it after the render.
+ * applied, with the calls that failed in `problems` (a node the page used that the mix lacks); await it with the render.
+ * It is true when a suspend was refused because the render had already started, so some calls were never made.
  */
 export async function scheduleGraph(
   ctx: OfflineAudioContext,
   ops: PageAudioOp[],
   options: PageGraphOptions,
-): Promise<{ done: Promise<void>; problems: string[] }> {
+): Promise<{ done: Promise<boolean>; problems: string[] }> {
   const { fps, first, sampleRate } = options;
   const shift = first / fps;
   const files = new Map<string, AudioBuffer>();
@@ -169,6 +170,7 @@ export async function scheduleGraph(
   }
   const total = ctx.length;
   const waits: Promise<void>[] = [];
+  let refused = false;
   for (const [quantum, group] of [...groups].sort((a, b) => a[0] - b[0])) {
     if (quantum === 0) {
       applyAll(group);
@@ -176,11 +178,18 @@ export async function scheduleGraph(
     }
     if (quantum * QUANTUM >= total) continue;
     waits.push(
-      ctx.suspend((quantum * QUANTUM) / sampleRate).then(async () => {
-        applyAll(group);
-        await ctx.resume();
-      }),
+      ctx.suspend((quantum * QUANTUM) / sampleRate).then(
+        async () => {
+          applyAll(group);
+          await ctx.resume();
+        },
+        (error: unknown) => {
+          // The render started before this suspend was registered: the group is never applied.
+          if (error instanceof Error && error.name === 'InvalidStateError') refused = true;
+          else throw error;
+        },
+      ),
     );
   }
-  return { done: Promise.all(waits).then(() => undefined), problems };
+  return { done: Promise.all(waits).then(() => refused), problems };
 }
