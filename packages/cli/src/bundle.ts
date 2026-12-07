@@ -95,6 +95,60 @@ export function resolveSpecifier(specifier: string): Resolution | null {
   return null;
 }
 
+/** The `package.json` of the package `name` as the CLI resolves it. */
+function packageOf(name: string): { dir: string; exports: Record<string, { types?: string } | string> } {
+  let dir = dirname(createRequire(join(CLI_DIR, 'noop.js')).resolve(name));
+  while (!existsSync(join(dir, 'package.json')) || (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: string }).name !== name) dir = dirname(dir);
+  return { dir, exports: (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { exports?: Record<string, { types?: string }> }).exports ?? {} };
+}
+
+/** The declaration file a mapped module's target has, or undefined (`@kinetographdev/core/transitions/fade` → its `.d.ts`). */
+function typesOf(target: string): string | undefined {
+  const [, name, sub] = /^(@[^/]+\/[^/]+)(?:\/(.+))?$/.exec(target) ?? [];
+  if (!name) return undefined;
+  const { dir, exports } = packageOf(name);
+  const types = (key: string): string | undefined => {
+    const entry = exports[key];
+    return typeof entry === 'object' ? entry.types : undefined;
+  };
+  const exact = types(sub ? `./${sub}` : '.');
+  if (exact) return join(dir, exact);
+  const wildcard = sub?.includes('/') ? types(`./${sub.slice(0, sub.lastIndexOf('/'))}/*`) : undefined;
+  const file = wildcard && join(dir, wildcard.replace('*', sub!.slice(sub!.lastIndexOf('/') + 1)));
+  return file && existsSync(file) ? file : undefined;
+}
+
+/**
+ * Declarations for the modules the bundle maps that a project does not install (`remotion`, `@remotion/<pkg>` and
+ * their subpaths, React Native Skia): each re-exports the types of the module it becomes, so `check` and editors see
+ * what the bundle runs. `kinetograph init` writes them; a mapped module whose target ships no types is left out.
+ */
+export function mappedModuleDeclarations(): string {
+  const specifiers = ['remotion', '@shopify/react-native-skia', 'react-native-reanimated', '@remotion/video-matting'];
+  const { dir, exports } = packageOf('@kinetographdev/core');
+  for (const pkg of REMOTION_PACKAGES) {
+    specifiers.push(`@remotion/${pkg}`);
+    // A subpath export (`./transitions/*`) is one module per declaration file in its folder.
+    const entry = exports[`./${pkg}/*`];
+    const pattern = typeof entry === 'object' ? entry.types : undefined;
+    if (!pattern) continue;
+    for (const file of readdirSync(dirname(join(dir, pattern))).sort()) {
+      if (file.endsWith('.d.ts') && file !== 'index.d.ts') specifiers.push(`@remotion/${pkg}/${file.slice(0, -'.d.ts'.length)}`);
+    }
+  }
+  const declarations = specifiers.flatMap((specifier) => {
+    const resolution = resolveSpecifier(specifier);
+    if (resolution?.kind !== 'path' || !typesOf(resolution.target)) return [];
+    return [`declare module '${specifier}' {\n  export * from '${resolution.target}';\n}\n`];
+  });
+  return [
+    '// The modules the kinetograph CLI maps when it bundles the project (`remotion`, `@remotion/*`, React Native Skia)',
+    '// are Kinetograph\'s own, which the project does not install. These declarations give the type checker the same.',
+    '',
+    ...declarations,
+  ].join('\n');
+}
+
 const projectReactErrors = new Map<string, string | null>();
 
 /**

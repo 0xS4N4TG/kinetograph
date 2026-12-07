@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { run } from '../src/index.js';
 import { setNativeForTests } from '../src/native.js';
 import { projectRootOf } from '../src/source.js';
+import { typeCheck } from '../src/typecheck.js';
 import { fakeNative, type Calls } from './helpers.js';
 
 const scratch = (): string => mkdtempSync(join(tmpdir(), 'kinetograph-layout-test-'));
@@ -26,6 +27,27 @@ async function cli(...argv: string[]): Promise<{ code: number; json: any; text: 
 const files = (dir: string): string[] => (readdirSync(dir, { recursive: true }) as string[]).map((f) => f.replaceAll('\\', '/')).sort();
 
 describe('init', () => {
+  it('makes a project whose mapped modules type-check', async () => {
+    // Inside the package, so the project finds @kinetographdev/core and @types/react as an installed one would.
+    const dir = mkdtempSync(join(import.meta.dirname, '.init-'));
+    try {
+      expect((await cli('init', dir, '--json')).code).toBe(0);
+      writeFileSync(
+        join(dir, 'src/scenes/Measure.tsx'),
+        `import { interpolate } from 'remotion';
+import { measureText } from '@remotion/layout-utils';
+import { fade } from '@remotion/transitions/fade';
+import { Canvas } from '@shopify/react-native-skia';
+export const width: number = measureText({ text: 'a', fontFamily: 'Inter', fontSize: 60 }).width + interpolate(0, [0, 1], [0, 1]);
+export const used = [fade, Canvas];
+`,
+      );
+      expect(typeCheck(join(dir, 'src/index.tsx'), dir).diagnostics).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('creates the standard layout with a starter', async () => {
     const dir = join(scratch(), 'My Video');
     const r = await cli('init', dir, '--json');
@@ -50,6 +72,7 @@ describe('init', () => {
       'src/google-fonts.d.ts',
       'src/index.tsx',
       'src/lib',
+      'src/mapped-modules.d.ts',
       'src/scenes',
       'src/scenes/Title.tsx',
       'tsconfig.json',
@@ -63,6 +86,7 @@ describe('init', () => {
       'public/video/.gitkeep',
       'src/google-fonts.d.ts',
       'src/index.tsx',
+      'src/mapped-modules.d.ts',
       'src/scenes/Title.tsx',
       'tsconfig.json',
     ]);
@@ -114,7 +138,7 @@ describe('init', () => {
     expect(readFileSync(join(dir, 'src/index.tsx'), 'utf8')).toBe('// mine');
     expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe('{"name":"mine"}');
     expect(existsSync(join(dir, 'src/scenes/Title.tsx'))).toBe(true);
-    expect((await cli('init', dir)).text).toContain('skipped 10 that already exist: src/index.tsx');
+    expect((await cli('init', dir)).text).toContain('skipped 11 that already exist: src/index.tsx');
   });
 
   it('with --html makes html/index.html and no src/', async () => {
