@@ -153,6 +153,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - Video matting downloads ONNX Runtime from Microsoft's NuGet package (GitHub releases are gone).
 - A rendered mix keeps its samples: a later render could overwrite an earlier mix (and an effect chain's input) once the node-web-audio-api buffer behind it was collected.
 - On Windows, a static-only FFmpeg's system libraries are read from the `Libs:` line of its `.pc` files, where FFmpeg puts them (#180).
+- `kinetograph skills` and `kinetograph audio`, alone or with `--help`, list their subcommands; they said "unknown command" (#200).
 
 ## 0.3.0 (2026-11-03)
 

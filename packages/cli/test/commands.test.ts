@@ -138,6 +138,16 @@ describe('errors', () => {
     expect((await cli('still', '--help')).text).toContain('usage: kinetograph still <entry> <frame>');
     expect((await cli('--version')).text).toMatch(/^\d+\.\d+\.\d+/);
   });
+
+  it('lists the subcommands of a command group, alone or with --help', async () => {
+    for (const argv of [['skills'], ['skills', '--help'], ['audio', '-h']]) {
+      const r = await cli(...argv);
+      expect(r.code).toBe(0);
+      expect(r.text).toContain(`usage: kinetograph ${argv[0]} <command>`);
+    }
+    expect((await cli('skills', '--help')).text).toContain('skills update');
+    expect((await cli('skills', 'nope', '--json')).json.error.code).toBe('INVALID_ARG');
+  });
 });
 
 describe('compositions, effects, doctor', () => {
