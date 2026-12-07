@@ -682,7 +682,7 @@ frame (§8).
 
 Exported from `@kinetographdev/core` (and so from `remotion` through the CLI's alias), behaving as Remotion documents
 them: `useCurrentFrame`, `useVideoConfig`, `interpolate`, `interpolateColors`, `spring`, `measureSpring`, `Easing`,
-`random`, `Sequence`, `Series` (and `TransitionSeries`: children wrapped in a `React.Fragment`, nested ones too, are flattened, so a `.map()` can emit a Transition and Sequence pair), `Loop`, `Freeze`, `AbsoluteFill`, `Img`, `Audio` (re-exported from react), `staticFile`,
+`random`, `Sequence`, `Series` (and `TransitionSeries`: children wrapped in a `React.Fragment`, nested ones too, are flattened, so a `.map()` can emit a Transition and Sequence pair), `Loop`, `Freeze`, `AbsoluteFill`, `Img`, `ImageSequence`, `Audio` (re-exported from react), `staticFile`,
 `delayRender`, `continueRender`, `cancelRender`, `getRemotionEnvironment`, `Composition`, `Still`, `Folder`,
 `registerRoot`, `getInputProps`.
 `random(seed)` is bit-exact with Remotion's; the rest match its documented behaviour, tested against values recorded
@@ -704,6 +704,11 @@ Mapping onto the engine:
   author's style on top), drawn by the CSS engine.
 - `Img` is `<Image>` with `style.width`, `style.height`, `style.objectFit` mapped to `width`, `height`, `fit`; with any
   other style key, a percentage size, an `objectFit` the image layer lacks, or a `className` it is an `img`.
+- `ImageSequence` shows one file of a numbered sequence per frame, as `Img`: `src` has the number as a `#` run
+  (`staticFile('shots/B03.1_####.png')`, zero-padded to the run's length) or `%04d`/`%d`; `startNumber` (default 0) is
+  the first file's. The frame is the enclosing Sequence's; `trimBefore`, `trimAfter` and `loop` are `<Video>`'s, and
+  past the end it holds the last file. A frame whose file is missing draws nothing and is reported
+  (`ImageSequence { src }`); `--strict` fails it.
 - `staticFile(name)` is the absolute path of `name` in the public directory, `setPublicDir(dir)` (default
   `<entry directory>/public`, set by the CLI).
 - `delayRender(label?)` returns a handle; `renderFrame` waits until every handle is continued, failing after 30 s (`--timeout <ms>` on the CLI,

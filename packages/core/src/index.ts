@@ -108,6 +108,8 @@ export { random } from './random.js';
 // ---- CSS-shaped components ----
 export { AbsoluteFill, Img } from './fill.js';
 export type { AbsoluteFillProps, FillStyle, ImgProps } from './fill.js';
+export { ImageSequence } from './image-sequence.js';
+export type { ImageSequenceProps } from './image-sequence.js';
 
 // ---- assets and async ----
 export { staticFile, setPublicDir, delayRender, continueRender, cancelRender, useDelayRender } from './assets.js';

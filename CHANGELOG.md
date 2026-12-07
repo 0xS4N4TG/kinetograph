@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Added
+
+- `<ImageSequence>` draws a numbered image sequence (`shot_####.png`) one file per frame, with `startNumber`, `trimBefore`, `trimAfter` and `loop`; a missing frame is reported, and `--strict` fails it (#181).
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

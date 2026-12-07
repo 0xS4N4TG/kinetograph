@@ -51,12 +51,24 @@ export const Photo = () => <Image src={staticFile('images/photo.jpg')} width={64
 
 ## Gifs and sequences
 
-An animated GIF plays with `Gif`. For a numbered sequence, build the path from the frame number. To write a sequence of images instead of a video, use `render --sequence`: see [Rendering](/docs/rendering/#export-options).
+An animated GIF plays with `Gif`. To write a sequence of images instead of a video, use `render --sequence`: see [Rendering](/docs/rendering/#export-options).
 
 ```tsx title="src/Loop.tsx"
 import { Gif, staticFile } from '@kinetographdev/core';
 
 export const Loop = () => <Gif src={staticFile('images/loop.gif')} width={320} height={320} />;
+```
+
+`ImageSequence` shows a numbered sequence (`B03.1_0001.png`, `B03.1_0002.png`, ...) one file per frame. The `#` run is the zero-padded number (`%04d` works too), and `startNumber` is the first file's (default 0). It takes `Img`'s size and style, and `trimBefore`, `trimAfter` and `loop` as `Video` does. A frame whose file is missing is reported and drawn without it; `--strict` makes that an error.
+
+```tsx title="src/Shot.tsx"
+import { ImageSequence, Sequence, staticFile } from '@kinetographdev/core';
+
+export const Shot = () => (
+  <Sequence from={30}>
+    <ImageSequence src={staticFile('shots/B03.1/B03.1_####.png')} startNumber={1} style={{ width: 1080, height: 1920 }} />
+  </Sequence>
+);
 ```
 
 ## Videos
