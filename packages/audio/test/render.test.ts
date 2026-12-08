@@ -1,6 +1,7 @@
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
-import { afterEach, describe, expect, it } from 'vitest';
+import { AudioWorkletNode, type OfflineAudioContext } from 'node-web-audio-api';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import {
   analyzeAudio,
   clampPcm,
@@ -273,5 +274,30 @@ describe('clampPcm', () => {
   it('limits samples to -1..1 and leaves the rest alone', () => {
     const out = clampPcm({ sampleRate: 8000, channels: [Float32Array.of(0.5, 1.5, -2)] });
     expect(Array.from(out.channels[0]!)).toEqual([0.5, 1, -1]);
+  });
+});
+
+describe('renderAudio with an AudioWorkletNode', () => {
+  it('finishes while a render has replaced setTimeout with the frame clock', { timeout: 10_000 }, async () => {
+    const g = globalThis as { setTimeout: typeof setTimeout };
+    const real = g.setTimeout;
+    // Put back by the hook, not a `finally`: a mix that hangs never gets there, and the next tests need their timers.
+    onTestFinished(() => {
+      g.setTimeout = real;
+    });
+    // The determinism shim's timers fire only when a frame advances, and no frame does while the audio is mixed.
+    const frameClock = (() => 0) as unknown as typeof setTimeout;
+    g.setTimeout = frameClock;
+    const source = `registerProcessor('dc', class extends AudioWorkletProcessor {
+      process(_inputs, outputs) { for (const channel of outputs[0]) channel.fill(0.25); return true; }
+    });`;
+    const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+    onFrame(0, (async (ctx: OfflineAudioContext) => {
+      await ctx.audioWorklet.addModule(url);
+      new AudioWorkletNode(ctx, 'dc', { outputChannelCount: [2] }).connect(ctx.destination);
+    }) as unknown as OnFrameCallback);
+    const pcm = await renderAudio({ fps: FPS, first: 0, last: 2, clips: [] });
+    expect(pcm.channels[0]![RATE / 20]).toBeCloseTo(0.25, 6);
+    expect(g.setTimeout).toBe(frameClock);
   });
 });

@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- A project that makes an `AudioWorkletNode` in an `onFrame` callback no longer hangs at "mixing audio" (or in `audio analyze`).
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
