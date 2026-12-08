@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- An error a React error boundary catches no longer fails the frame: the fallback is drawn and the error is reported as a page error.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
