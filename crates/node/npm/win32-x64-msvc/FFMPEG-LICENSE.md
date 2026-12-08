@@ -20,7 +20,7 @@ The executable is built from unmodified upstream sources by `scripts/build-ffmpe
 <https://github.com/0xS4N4TG/kinetograph>. The exact tags and commits are at the top of that script and are written to
 `bin/SOURCES.txt`, which ships beside the executable:
 
-- FFmpeg 9.0.1, tag `n9.0.1` of <https://github.com/FFmpeg/FFmpeg>
+- FFmpeg 9.1, tag `n9.1` of <https://github.com/FFmpeg/FFmpeg>
 - x264, a commit of the `stable` branch of <https://code.videolan.org/videolan/x264>
 - x265 4.2 from <https://bitbucket.org/multicoreware/x265_git>
 - libvpx 1.15.0 (BSD-3-Clause) from <https://github.com/webmproject/libvpx>

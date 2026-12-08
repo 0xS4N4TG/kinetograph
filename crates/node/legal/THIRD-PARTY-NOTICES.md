@@ -4,11 +4,11 @@ The native addon in this package contains these libraries, linked statically.
 
 ## FFmpeg (LGPL 2.1 or later)
 
-Video decoding and encoding use FFmpeg 9.0.1 (<https://ffmpeg.org>), built as LGPL only: configured without
+Video decoding and encoding use FFmpeg 9.1 (<https://ffmpeg.org>), built as LGPL only: configured without
 `--enable-gpl`, `--enable-version3` and `--enable-nonfree`, and without libx264 or libx265. The licence text is in
 `COPYING.LGPLv2.1`.
 
-- Source: the unmodified `n9.0.1` tag of <https://github.com/FFmpeg/FFmpeg>.
+- Source: the unmodified `n9.1` tag of <https://github.com/FFmpeg/FFmpeg>.
 - Build: `scripts/build-ffmpeg.sh` in <https://github.com/0xS4N4TG/kinetograph> holds the exact configure options. The
   addon's Rust source is in the same repository, so you can rebuild the addon against a different build of FFmpeg
   (`npm run build:release -w @kinetographdev/native -- --features ffmpeg-static` with `PKG_CONFIG_PATH` or `FFMPEG_DIR`
@@ -69,7 +69,7 @@ without changes (`vendor/libmv` in the repository):
 
 ## The separate GPL ffmpeg program (`bin/ffmpeg`)
 
-Not part of the addon and not linked into it: `bin/ffmpeg` is a stand-alone FFmpeg 9.0.1 executable built with
+Not part of the addon and not linked into it: `bin/ffmpeg` is a stand-alone FFmpeg 9.1 executable built with
 `--enable-gpl` and libx264 (GPL-2.0+), libx265 (GPL-2.0+) and libvpx (BSD-3-Clause). The addon runs it as a child
 process for H.264 and H.265 encoding. Its licence, sources and build script are described in `FFMPEG-LICENSE.md`; the
 GPL text is `COPYING.GPLv2`.

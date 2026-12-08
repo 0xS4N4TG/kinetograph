@@ -16,7 +16,7 @@
 # with gcc where they do not with MSVC.
 set -euo pipefail
 
-FFMPEG_REF=n9.0.1             # the same ffmpeg as the LGPL build
+FFMPEG_REF=n9.1                # the same ffmpeg as the LGPL build
 X264_REF=b35605ace3ddf7c1a5d67a2eb553f034aef41d55   # tip of the `stable` branch (x264 0.165) on 2026-10-26; GPL-2.0+
 X265_REF=4.2                  # GPL-2.0+
 LIBVPX_REF=v1.15.0            # BSD-3-Clause
