@@ -337,6 +337,16 @@ export class KeyframeEffectShim extends AnimationEffectShim {
   }
 
   /**
+   * @internal Whether this effect's value of `property` is the same whatever is under it in the stack, at any
+   * progress: every keyframe of it replaces, and none at 0 or 1 is implied (an implied one is the value underneath).
+   */
+  hides(property: string): boolean {
+    const frames = this.frames.filter((f) => f.values.has(property));
+    if (frames.length === 0 || frames[0]!.computedOffset !== 0 || frames[frames.length - 1]!.computedOffset !== 1) return false;
+    return frames.every((f) => (f.composite === 'auto' ? this.composite : f.composite) === 'replace');
+  }
+
+  /**
    * @internal Web Animations 1, "The effect value of a keyframe effect": the value of `property` at iteration progress
    * `progress`, over `under` (the value below this effect in the stack).
    */
@@ -400,7 +410,10 @@ export class AnimationPlaybackEventShim {
   readonly timelineTime: number | null;
 }
 
-/** Every animation that may be relevant (made, or played again since it went idle). */
+/**
+ * Every animation that may be relevant (made, or used again since it was dropped). `tickAnimations` drops the ones
+ * that show nothing and have nothing left to do, so a long render that keeps making animations does not keep them all.
+ */
 const all = new Set<AnimationShim>();
 let sequence = 0;
 /** The animations of each element, in composite order (the order they were made), rebuilt when `all` or a target changes. */
@@ -472,6 +485,7 @@ export class AnimationShim {
   private finishedD = deferred<AnimationShim>();
   private finishNotified = false;
   private persisted = false;
+  private removed = false;
   private readonly listeners = new Map<string, Set<Listener>>();
 
   constructor(effect: AnimationEffectShim | null = null, timeline: AnimationTimelineShim | null = documentTimeline) {
@@ -498,6 +512,7 @@ export class AnimationShim {
     if (effect !== null && effect.animation !== null) effect.animation.effect = null;
     this.effectValue = effect;
     if (effect !== null) effect.animation = this;
+    track(this);
     changed();
     this.updateFinishedState(false, false);
   }
@@ -507,6 +522,7 @@ export class AnimationShim {
   set timeline(timeline: AnimationTimelineShim | null) {
     const previous = this.currentTime;
     this.timelineValue = timeline;
+    track(this);
     if (this.start !== null) this.hold = null;
     if (previous !== null) this.silentlySetCurrentTime(previous);
     this.updateFinishedState(false, false);
@@ -576,7 +592,7 @@ export class AnimationShim {
     return this.finishedD.promise;
   }
   get replaceState(): 'active' | 'removed' | 'persisted' {
-    return this.persisted ? 'persisted' : 'active';
+    return this.removed ? 'removed' : this.persisted ? 'persisted' : 'active';
   }
   get playState(): PlayState {
     const current = this.currentTime;
@@ -664,6 +680,7 @@ export class AnimationShim {
   updatePlaybackRate(rate: number): void {
     const previousState = this.playState;
     this.pendingRate = Number(rate);
+    track(this);
     if (this.task !== null) return;
     if (previousState === 'idle' || previousState === 'paused') {
       this.applyPendingRate();
@@ -680,6 +697,13 @@ export class AnimationShim {
   }
   persist(): void {
     this.persisted = true;
+    if (this.removed) {
+      // Back in the stack, at its own place (its composite order).
+      this.removed = false;
+      track(this);
+      changed();
+      touch(this.host());
+    }
   }
   /** Writes the animated values into the target's inline style. */
   commitStyles(): void {
@@ -720,6 +744,7 @@ export class AnimationShim {
     return (this.effectValue as KeyframeEffectShim | null)?.host?.() ?? null;
   }
   /** @internal */ timingChanged(): void {
+    track(this);
     this.updateFinishedState(false, false);
     touch(this.host());
   }
@@ -863,6 +888,52 @@ export class AnimationShim {
     const state = this.playState;
     return state === 'running' || (state === 'finished' && !this.finishNotified);
   }
+  /** @internal Whether the effect gives its target a value now. */
+  inEffect(): boolean {
+    return this.effectValue !== null && this.effectValue.computed(this.currentTime, this.rate).progress !== null;
+  }
+  /** @internal Web Animations 1, "Removing replaced animations": whether the animation is replaceable. */
+  replaceable(): boolean {
+    return !this.removed && this.playState === 'finished' && this.timelineValue instanceof DocumentTimelineShim && this.host() !== null && this.inEffect();
+  }
+  /** @internal The removal of a replaced animation: it leaves the stack, and `remove` is queued. */
+  remove(): void {
+    this.removed = true;
+    queued.push({ animation: this, event: new AnimationPlaybackEventShim('remove', { currentTime: this.currentTime, timelineTime: this.timelineTime() }) });
+  }
+  /**
+   * @internal Whether nothing reads the animation until a script uses it again (which tracks it again): it has nothing
+   * left to do, and it is idle, or removed, or finished with an effect that shows nothing.
+   */
+  spent(): boolean {
+    if (this.live()) return false;
+    const state = this.playState;
+    return state === 'idle' || this.removed || (state === 'finished' && !this.inEffect());
+  }
+}
+
+/**
+ * Web Animations 1, "Removing replaced animations": a finished animation that still fills is removed once finished
+ * animations above it on the same element give every property it animates. A page that animates with `fill: 'forwards'`
+ * on every update would otherwise stack them without end. Narrower than the specification in one way, so that what is
+ * drawn does not change: an animation above counts for a property only when its value does not depend on what is under
+ * it (`KeyframeEffectShim.hides`); an additive one, or one with an implied keyframe, leaves the stack under it alone.
+ */
+function removeReplaced(): void {
+  for (const list of animationsByHost().values()) {
+    if (list.length < 2) continue;
+    const hidden = new Set<string>();
+    for (let i = list.length - 1; i >= 0; i--) {
+      const animation = list[i]!;
+      const effect = animation.effect as KeyframeEffectShim;
+      if (!animation.replaceable() || effect.pseudoElement !== null) continue;
+      const properties = effect.properties();
+      let replaced = animation.replaceState === 'active';
+      for (const property of properties) if (!hidden.has(property)) replaced = false;
+      if (replaced) animation.remove();
+      else for (const property of properties) if (effect.hides(property)) hidden.add(property);
+    }
+  }
 }
 
 // ---- the frame loop's side ----
@@ -873,16 +944,23 @@ export class AnimationShim {
  */
 export function tickAnimations(): void {
   for (const animation of [...all]) animation.tick();
+  removeReplaced();
   const events = queued;
   queued = [];
   for (const { animation, event } of events) animation.dispatchEvent(event);
-  // An idle animation (cancelled, or never played) does nothing until it is played again, which puts it back.
+  // An animation that shows nothing and has nothing left to do (cancelled or never played, removed, or finished without
+  // filling) is not read again until a script uses it, which puts it back.
   for (const animation of all) {
-    if (animation.playState === 'idle') {
+    if (animation.spent()) {
       all.delete(animation);
       changed();
     }
   }
+}
+
+/** @internal How many animations are tracked (for tests). */
+export function trackedAnimations(): number {
+  return all.size;
 }
 
 /**
@@ -926,12 +1004,13 @@ export function animationsOf(host: HostElement | null, subtree = false): Animati
       if (!match) continue;
     } else if (!isConnectedHost(target)) continue;
     const state = animation.playState;
-    if (state === 'idle') continue;
+    if (state === 'idle' || animation.replaceState === 'removed') continue;
     const timing = effect!.computed(animation.currentTime, animation.playbackRate);
     const current = state !== 'finished' || timing.progress !== null;
     if (current) out.push(animation);
   }
-  return out;
+  // One tracked again (played after it was dropped, persisted after it was removed) is at the end of `all`.
+  return out.sort((a, b) => a.order - b.order);
 }
 
 /**
@@ -939,14 +1018,16 @@ export function animationsOf(host: HostElement | null, subtree = false): Animati
  * `upTo` is the last animation counted (`commitStyles` commits the stack up to its own animation).
  */
 export function animatedStyleOf(host: HostElement, upTo?: AnimationShim): Map<string, string> | null {
-  if (all.size === 0) return null;
-  const list = animationsByHost().get(host);
+  if (all.size === 0 && upTo === undefined) return null;
+  let list = animationsByHost().get(host);
+  // `upTo` itself counts even when it is no longer tracked or was removed (`commitStyles` of a replaced animation).
+  if (upTo !== undefined) list = [...(list ?? []).filter((animation) => animation.order < upTo.order), upTo];
   if (list === undefined) return null;
   let out: Map<string, string> | null = null;
   for (const animation of list) {
     const effect = animation.effect as KeyframeEffectShim | null;
     if (effect === null || effect.pseudoElement !== null) continue;
-    if (animation.playState === 'idle') continue;
+    if (animation.playState === 'idle' || (animation.replaceState === 'removed' && animation !== upTo)) continue;
     const timing = effect.computed(animation.currentTime, animation.playbackRate);
     if (timing.progress === null) continue;
     for (const property of effect.properties()) {
@@ -955,7 +1036,6 @@ export function animatedStyleOf(host: HostElement, upTo?: AnimationShim): Map<st
       const value = effect.valueOf(property, timing.progress, timing.currentIteration ?? 0, under);
       (out ??= new Map()).set(property, value);
     }
-    if (animation === upTo) break;
   }
   return out;
 }

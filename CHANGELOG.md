@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- Web Animations that finished and no longer show are dropped: a `fill: 'forwards'` animation fully replaced by later ones gets `replaceState: 'removed'` and a `remove` event, so a page that animates on every update no longer slows down over a long render.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

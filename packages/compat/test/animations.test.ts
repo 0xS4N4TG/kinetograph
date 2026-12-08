@@ -3,7 +3,7 @@
 // pending tasks, finish and cancel, events and promises, getAnimations.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { animatedStyleOf, AnimationShim, KeyframeEffectShim, resetAnimations, setAnimationClock, tickAnimations } from '../src/shim/animations.js';
+import { animatedStyleOf, AnimationShim, KeyframeEffectShim, resetAnimations, setAnimationClock, tickAnimations, trackedAnimations } from '../src/shim/animations.js';
 import { parseColor } from '../src/shim/css-color.js';
 import { domElementFor } from '../src/shim/element.js';
 import type { HostElement } from '../src/shim/host.js';
@@ -245,5 +245,120 @@ describe('the timing model', () => {
     now = 100;
     expect(Number(valueOf(host, 'opacity'))).toBeCloseTo(0.1, 9);
     expect(a.playState).toBe('running');
+  });
+});
+
+// A long render that animates on every update: what is finished and no longer shown must not pile up (the frame loop
+// walks every animation it tracks each frame, and a style read interpolates each one stacked on the element).
+describe('finished animations that no longer show', () => {
+  /** A new animation on `el` every 100 ms for `count` updates, each done before the next begins. */
+  const chain = (el: any, host: HostElement, count: number, options: Record<string, unknown>, each?: (i: number, made: AnimationShim) => void) => {
+    const values: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const made = el.animate({ opacity: [i % 2, 1 - (i % 2)], transform: [`translateX(${i}px)`, `translateX(${i + 1}px)`] }, { duration: 50, ...options }) as AnimationShim;
+      each?.(i, made);
+      for (const step of [25, 75, 100]) {
+        now = i * 100 + step;
+        tickAnimations();
+        values.push(`${valueOf(host, 'opacity')}|${valueOf(host, 'transform')}`);
+      }
+    }
+    return values;
+  };
+
+  it('removes a forwards-filling animation that a later one fully replaces', () => {
+    const { host, el } = element();
+    const made: AnimationShim[] = [];
+    const removed: number[] = [];
+    const values = chain(el, host, 300, { fill: 'forwards' }, (i, a) => {
+      made.push(a);
+      a.onremove = () => removed.push(i);
+    });
+    // The values are those of the stack with nothing removed: the animation on top, which replaces what is under it.
+    for (let i = 0; i < 300; i++) {
+      expect(values[i * 3]).toBe(`${i % 2 ? 0.5 : 0.5}|translateX(${i + 0.5}px)`);
+      expect(values[i * 3 + 1]).toBe(`${1 - (i % 2)}|translateX(${i + 1}px)`);
+      expect(values[i * 3 + 2]).toBe(values[i * 3 + 1]);
+    }
+    expect(el.getAnimations()).toEqual([made[299]]);
+    expect(trackedAnimations()).toBe(1);
+    expect(made[0]!.replaceState).toBe('removed');
+    expect(made[298]!.replaceState).toBe('removed');
+    expect(made[299]!.replaceState).toBe('active');
+    expect(made[0]!.playState).toBe('finished');
+    // Each is removed once, when the one after it has finished.
+    expect(removed).toEqual(Array.from({ length: 299 }, (_, i) => i));
+  });
+
+  it('keeps one that still shows through: another property, an additive or partial animation above, one still running', () => {
+    const { host, el } = element();
+    const fill = { duration: 50, fill: 'forwards' as const };
+    const under = el.animate({ opacity: [0, 0.25], transform: ['none', 'translateX(10px)'] }, fill) as AnimationShim;
+    const opacityOnly = el.animate({ opacity: [0, 0.5] }, fill) as AnimationShim;
+    const added = el.animate({ transform: ['translateX(0px)', 'translateX(5px)'] }, { ...fill, composite: 'add' }) as AnimationShim;
+    const toOnly = el.animate([{ transform: 'translateX(1px)', offset: 0 }], fill) as AnimationShim;
+    now = 100;
+    tickAnimations();
+    // `transform` of `under` is under an additive animation and one whose last keyframe is the value underneath.
+    expect([under, opacityOnly, added, toOnly].map((a) => a.replaceState)).toEqual(['active', 'active', 'active', 'active']);
+    expect(valueOf(host, 'transform')).toBe('translateX(10px) translateX(5px)');
+    const running = el.animate({ opacity: [0, 1], transform: ['none', 'translateX(99px)'] }, { duration: 1000, fill: 'forwards' }) as AnimationShim;
+    now = 200;
+    tickAnimations();
+    expect(under.replaceState).toBe('active');
+    now = 1300;
+    tickAnimations();
+    expect([under, opacityOnly, added, toOnly, running].map((a) => a.replaceState)).toEqual(['removed', 'removed', 'removed', 'removed', 'active']);
+    expect(valueOf(host, 'transform')).toBe('translateX(99px)');
+    expect(trackedAnimations()).toBe(1);
+  });
+
+  it('a removed animation can still commit its styles, and comes back when persisted', () => {
+    const { host, el } = element();
+    const fill = { duration: 50, fill: 'forwards' as const };
+    const a = el.animate({ opacity: [0, 0.25] }, fill) as AnimationShim;
+    const kept = el.animate({ opacity: [0, 0.4] }, fill) as AnimationShim;
+    kept.persist();
+    const b = el.animate({ opacity: [0, 0.5] }, fill) as AnimationShim;
+    now = 100;
+    tickAnimations();
+    expect([a.replaceState, kept.replaceState, b.replaceState]).toEqual(['removed', 'persisted', 'active']);
+    expect(el.getAnimations()).toEqual([kept, b]);
+    a.commitStyles();
+    expect(el.style.opacity).toBe('0.25');
+    a.persist();
+    expect(a.replaceState).toBe('persisted');
+    expect(el.getAnimations()).toEqual([a, kept, b]);
+    b.cancel();
+    kept.cancel();
+    expect(valueOf(host, 'opacity')).toBe('0.25');
+    now = 200;
+    tickAnimations();
+    expect(a.replaceState).toBe('persisted');
+  });
+
+  it('stops tracking a finished animation that does not fill, until it is used again', () => {
+    const { host, el } = element();
+    const made: AnimationShim[] = [];
+    const finished: number[] = [];
+    chain(el, host, 300, {}, (i, a) => {
+      made.push(a);
+      a.onfinish = () => finished.push(i);
+    });
+    expect(finished.length).toBe(300);
+    expect(trackedAnimations()).toBe(0);
+    expect(valueOf(host, 'opacity')).toBe('');
+    // Each of the ways back in.
+    made[0]!.play();
+    made[1]!.effect!.updateTiming({ fill: 'forwards' });
+    made[2]!.currentTime = 10;
+    made[3]!.updatePlaybackRate(-1);
+    made[4]!.reverse();
+    expect(trackedAnimations()).toBe(5);
+    expect(el.getAnimations()).toEqual(made.slice(0, 5));
+    now += 25;
+    tickAnimations();
+    expect(made.slice(0, 5).map((a) => a.playState)).toEqual(['running', 'finished', 'running', 'running', 'running']);
+    expect(valueOf(host, 'transform')).toBe('translateX(4.5px)');
   });
 });
