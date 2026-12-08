@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- Page code runs in UTC with en-US as the default locale, so `new Date().getFullYear()`, `toLocaleString()` and `Intl` formats no longer follow the machine's time zone and locale; a locale or `timeZone` the code names is still used.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

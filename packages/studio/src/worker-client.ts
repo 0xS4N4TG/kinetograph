@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads';
+import { pinTimeZone } from '@kinetographdev/core/pinned-locale';
 import type { StudioError } from './protocol.js';
 import type { WorkerInit, WorkerReply, WorkerRequest } from './engine.js';
 import { builtFile, StudioFailure } from './util.js';
@@ -40,6 +41,8 @@ export class WorkerClient {
   onProgress: ((done: number, total: number) => void) | undefined;
 
   constructor(init: WorkerInit) {
+    // A worker thread takes the process's time zone as it is when the thread starts, and cannot change it: UTC first.
+    pinTimeZone();
     this.worker = new Worker(WORKER_FILE, { workerData: init, name: `kinetograph-studio-${init.role}` });
     this.exited = new Promise((resolve) => this.worker.once('exit', () => resolve()));
     this.worker.on('message', (reply: WorkerReply) => this.receive(reply));

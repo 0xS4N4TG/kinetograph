@@ -885,6 +885,9 @@ Once installed:
   seed before the first.
 - `Date.now()`, `new Date()` with no arguments and `performance.now()` return the virtual time: `Date` from
   `2026-01-01T00:00:00Z` plus `frame / fps` seconds, `performance.now()` `frame / fps * 1000`.
+- The time zone is UTC and the default locale en-US, whatever the machine's are: `new Date().getHours()`,
+  `toLocaleString()` and `Intl` formats with no locale give the same text everywhere. A locale or `timeZone` the code
+  names is honoured.
 - `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` and `requestAnimationFrame` run on the virtual clock:
   callbacks fire, in due order, when `setVirtualFrame` moves the clock past their time; `requestAnimationFrame`
   callbacks run once per frame with the virtual `performance.now()`, after the frame has rendered (so a library that

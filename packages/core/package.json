@@ -166,6 +166,10 @@
       "types": "./dist/determinism-install.d.ts",
       "default": "./dist/determinism-install.js"
     },
+    "./pinned-locale": {
+      "types": "./dist/pinned-locale.d.ts",
+      "default": "./dist/pinned-locale.js"
+    },
     "./three": {
       "types": "./dist/three.d.ts",
       "default": "./dist/three.js"
