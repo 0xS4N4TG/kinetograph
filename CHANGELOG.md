@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- A frame waits while a worker awaits `WebAssembly.compile` or `instantiate` (three.js's `DRACOLoader`) or a `crypto.subtle` call, so the first frames are no longer read before the worker's reply.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
