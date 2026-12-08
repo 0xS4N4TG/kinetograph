@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- A `Date` subclass constructed with no arguments (`class TZDate extends Date { constructor() { super(); } }`, as `@date-fns/tz` does) keeps its class, and `new someDate.constructor()` reads the frame's time instead of the wall clock.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

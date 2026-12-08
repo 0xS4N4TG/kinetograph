@@ -383,8 +383,12 @@ function virtualRandomUUID(): string {
 
 const VirtualDate: DateConstructor = new Proxy(RealDate, {
   construct(target, args, newTarget) {
-    if (args.length === 0) return new target(dateNow());
-    return Reflect.construct(target, args, newTarget === VirtualDate ? target : newTarget);
+    // `newTarget` is kept for a no-argument call too, so `class Zoned extends Date` stays a `Zoned`.
+    return Reflect.construct(
+      target,
+      args.length === 0 ? [dateNow()] : args,
+      newTarget === VirtualDate ? target : newTarget,
+    );
   },
   apply() {
     return new RealDate(dateNow()).toString();
@@ -401,6 +405,8 @@ export function installDeterminism(): void {
   installed = true;
   const g = globalThis as Record<string, unknown>;
   g.Date = VirtualDate;
+  // `new someDate.constructor()` must read the virtual clock too.
+  RealDate.prototype.constructor = VirtualDate;
   Math.random = virtualRandom;
   if (globalThis.performance) globalThis.performance.now = () => virtualMs;
   if (realCrypto) {
@@ -426,6 +432,7 @@ export function uninstallDeterminism(): void {
   installed = false;
   const g = globalThis as Record<string, unknown>;
   g.Date = RealDate;
+  RealDate.prototype.constructor = RealDate;
   Math.random = realMathRandom;
   // `now` was an own property of the instance; dropping it exposes the prototype's real one again.
   if (globalThis.performance) delete (globalThis.performance as { now?: unknown }).now;
