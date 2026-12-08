@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- Studio timeline thumbnails are no longer kept by the browser across launches: after a restart, or another project on the same port, the timeline showed the earlier pictures.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
