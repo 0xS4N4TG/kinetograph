@@ -51,6 +51,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ### Changed
 
+- FFmpeg 9.1 (was 9.0.1) is linked into the addon and built into `bin/ffmpeg`.
 - A WebGPU call that is invalid is reported every frame (an error under `--strict`) even when the page catches it; `popErrorScope` resolves with the error.
 - Dependencies are bundled as a browser bundler resolves them (`module` field and `import` condition before `main`), so a package is in the bundle once.
 - A `setTimeout` made while a frame is held open fires when nothing else is moving, so a Suspense reveal does not stall the frame.
