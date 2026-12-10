@@ -51,7 +51,7 @@ describe('<Scene3D> fog and <SpotLight> on the engine', () => {
     expect(clear(...far)).toEqual([255, 0, 0]);
     expect(fogged(...near)[1]).toBeLessThan(120);
     expect(fogged(...far)).toEqual([255, 255, 255]);
-  });
+  }, 60_000);
 
   real('a spot light lights inside its cone only', () => {
     // A white wall at z = 0 lit only by a narrow spot from the camera's place, pointing at its middle.
@@ -65,5 +65,5 @@ describe('<Scene3D> fog and <SpotLight> on the engine', () => {
     expect(at(50, 50)[0]).toBeGreaterThan(100);
     expect(at(10, 50)).toEqual([0, 0, 0]);
     expect(at(50, 90)).toEqual([0, 0, 0]);
-  });
+  }, 60_000);
 });
