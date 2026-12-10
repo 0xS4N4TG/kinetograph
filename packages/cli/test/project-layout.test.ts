@@ -38,11 +38,19 @@ describe('init', () => {
 import { measureText } from '@remotion/layout-utils';
 import { fade } from '@remotion/transitions/fade';
 import { Canvas } from '@shopify/react-native-skia';
+import Animated, { useSharedValue } from 'react-native-reanimated';
+import * as waveformWorker from '@remotion/timeline-utils/audio-waveform-worker';
+import { interpolate as interpolateAgain } from 'remotion/no-react';
 export const width: number = measureText({ text: 'a', fontFamily: 'Inter', fontSize: 60 }).width + interpolate(0, [0, 1], [0, 1]);
-export const used = [fade, Canvas];
+export const used = [fade, Canvas, Animated, useSharedValue, waveformWorker, interpolateAgain];
 `,
       );
       expect(typeCheck(join(dir, 'src/index.tsx'), dir).diagnostics).toEqual([]);
+      // With esModuleInterop a default import of a module without one still type-checks (as the namespace), so the
+      // re-export of reanimated's `export default Animated` is checked in the file itself.
+      expect(readFileSync(join(dir, 'src/mapped-modules.d.ts'), 'utf8')).toContain(
+        "declare module 'react-native-reanimated' {\n  export * from '@kinetographdev/core/skia/reanimated';\n  export { default } from '@kinetographdev/core/skia/reanimated';\n}",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

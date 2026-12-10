@@ -98,7 +98,10 @@ export function resolveSpecifier(specifier: string): Resolution | null {
 /** The `package.json` of the package `name` as the CLI resolves it. */
 function packageOf(name: string): { dir: string; exports: Record<string, { types?: string } | string> } {
   let dir = dirname(createRequire(join(CLI_DIR, 'noop.js')).resolve(name));
-  while (!existsSync(join(dir, 'package.json')) || (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: string }).name !== name) dir = dirname(dir);
+  while (!existsSync(join(dir, 'package.json')) || (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: string }).name !== name) {
+    if (dirname(dir) === dir) throw new Error(`no package.json of ${name} above the file it resolves to`);
+    dir = dirname(dir);
+  }
   return { dir, exports: (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { exports?: Record<string, { types?: string }> }).exports ?? {} };
 }
 
@@ -124,22 +127,34 @@ function typesOf(target: string): string | undefined {
  * what the bundle runs. `kinetograph init` writes them; a mapped module whose target ships no types is left out.
  */
 export function mappedModuleDeclarations(): string {
-  const specifiers = ['remotion', '@shopify/react-native-skia', 'react-native-reanimated', '@remotion/video-matting'];
+  // `remotion/*` (`remotion/no-react`) is all the core, as the bundle has it: one wildcard declaration covers it.
+  const specifiers = ['remotion', 'remotion/*', '@shopify/react-native-skia', 'react-native-reanimated', '@remotion/video-matting'];
   const { dir, exports } = packageOf('@kinetographdev/core');
   for (const pkg of REMOTION_PACKAGES) {
     specifiers.push(`@remotion/${pkg}`);
-    // A subpath export (`./transitions/*`) is one module per declaration file in its folder.
-    const entry = exports[`./${pkg}/*`];
-    const pattern = typeof entry === 'object' ? entry.types : undefined;
-    if (!pattern) continue;
-    for (const file of readdirSync(dirname(join(dir, pattern))).sort()) {
-      if (file.endsWith('.d.ts') && file !== 'index.d.ts') specifiers.push(`@remotion/${pkg}/${file.slice(0, -'.d.ts'.length)}`);
+    for (const [key, entry] of Object.entries(exports)) {
+      if (!key.startsWith(`./${pkg}/`)) continue;
+      if (!key.endsWith('/*')) {
+        specifiers.push(`@remotion/${key.slice(2)}`); // `./timeline-utils/audio-waveform-worker`
+        continue;
+      }
+      // A subpath pattern (`./transitions/*`) is one module per declaration file in its folder.
+      const pattern = typeof entry === 'object' ? entry.types : undefined;
+      if (!pattern) continue;
+      for (const file of readdirSync(dirname(join(dir, pattern))).sort()) {
+        if (file.endsWith('.d.ts') && file !== 'index.d.ts') specifiers.push(`@remotion/${key.slice(2, -1)}${file.slice(0, -'.d.ts'.length)}`);
+      }
     }
   }
   const declarations = specifiers.flatMap((specifier) => {
     const resolution = resolveSpecifier(specifier);
-    if (resolution?.kind !== 'path' || !typesOf(resolution.target)) return [];
-    return [`declare module '${specifier}' {\n  export * from '${resolution.target}';\n}\n`];
+    if (resolution?.kind !== 'path') return [];
+    const types = typesOf(resolution.target);
+    if (!types) return [];
+    // `export *` leaves out a default export (`export default Animated` of reanimated), so that is re-exported too.
+    const hasDefault = /^export default\b|^export \{[^}]*\bdefault\b/m.test(readFileSync(types, 'utf8'));
+    const reexport = `  export * from '${resolution.target}';\n${hasDefault ? `  export { default } from '${resolution.target}';\n` : ''}`;
+    return [`declare module '${specifier}' {\n${reexport}}\n`];
   });
   return [
     '// The modules the kinetograph CLI maps when it bundles the project (`remotion`, `@remotion/*`, React Native Skia)',
