@@ -14,7 +14,8 @@ try {
 } catch {
   addon = null;
 }
-const real = addon?.Renderer ? it : it.skip;
+// GPU renders run on the M4 only: CI machines have no GPU, and a software 3D render can stall past any timeout.
+const real = addon?.Renderer && !process.env.CI ? it : it.skip;
 
 const SIZE = 100;
 
