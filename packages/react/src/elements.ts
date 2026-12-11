@@ -25,6 +25,7 @@ import type {
   DatamoshJson,
   Effect,
   Environment3DJson,
+  Fog3DJson,
   Geometry3D,
   Layout,
   LayoutItem,
@@ -220,6 +221,8 @@ export interface Scene3DProps extends CommonProps {
   msaa?: 1 | 4;
   /** Image-based lighting: the path of an equirectangular `.hdr`, `.png` or `.jpg`, or `{ src, intensity, rotation, background, ... }`. */
   environment?: string | Environment3DJson;
+  /** Depth fog over the objects: `{ color, near, far }` (linear) or `{ color, density }` (exponential squared). */
+  fog?: Fog3DJson;
   /** `<Camera3D>`, lights and the objects. */
   children?: ReactNode;
 }
@@ -254,6 +257,22 @@ export interface PointLightProps {
   intensity?: Num;
   /** Above 0: the distance at which the light has faded to nothing. */
   range?: Num;
+}
+export interface SpotLightProps {
+  position: Vec3;
+  /** The way the cone points. Default `[0, 0, -1]`. */
+  direction?: Vec3;
+  /** Half-angle of the cone in degrees, 0 to 90. Default 30. */
+  angle?: Num;
+  /** 0 to 1: the share of the cone, from its edge in, over which the light fades. Default 0.2. */
+  penumbra?: Num;
+  color?: ColorString;
+  intensity?: Num;
+  /** Above 0: the distance at which the light has faded to nothing. */
+  range?: Num;
+  /** Shade what the objects with `castShadow` block, on the ones with `receiveShadow`. At most 4 lights do. */
+  castShadow?: boolean;
+  shadow?: Shadow3DOptions;
 }
 
 /** What every 3D object takes. */
@@ -420,6 +439,9 @@ export function DirectionalLight(props: DirectionalLightProps) {
 }
 export function PointLight(props: PointLightProps) {
   return createElement('kg-point-light', props);
+}
+export function SpotLight(props: SpotLightProps) {
+  return createElement('kg-spot-light', props);
 }
 export function Mesh(props: MeshProps) {
   return createElement('kg-mesh', props);

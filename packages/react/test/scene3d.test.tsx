@@ -12,6 +12,7 @@ import {
   PointLight,
   Rect,
   Scene3D,
+  SpotLight,
   Text3D,
 } from '../src/index.js';
 import { layersOf } from './harness.js';
@@ -183,9 +184,37 @@ describe('<Scene3D> errors', () => {
     ).toThrow(/one <Camera3D>/);
   });
 
+  it('takes a spot light and fog in the shape the engine reads (issue #197)', () => {
+    const linear = only(
+      <Scene3D width={10} height={10} fog={{ color: '#ffffff', near: 2, far: 12 }}>
+        <SpotLight position={[0, 4, 0]} direction={[0, -1, 0]} angle={25} penumbra={0.3} color="#ffeedd" intensity={20} range={10} castShadow shadow={{ mapSize: 512 }} />
+        <SpotLight position={[1, 2, 3]} />
+      </Scene3D>,
+    );
+    expect(linear.fog).toEqual({ color: '#ffffff', near: 2, far: 12 });
+    expect(linear.lights).toEqual([
+      {
+        type: 'spot',
+        position: [0, 4, 0],
+        direction: [0, -1, 0],
+        angle: 25,
+        penumbra: 0.3,
+        color: '#ffeedd',
+        intensity: 20,
+        range: 10,
+        castShadow: true,
+        shadow: { mapSize: 512 },
+      },
+      { type: 'spot', position: [1, 2, 3] },
+    ]);
+    expect(only(<Scene3D width={10} height={10} fog={{ density: 0.1 }} />).fog).toEqual({ density: 0.1 });
+    expect(only(<Scene3D width={10} height={10} />)).not.toHaveProperty('fog');
+  });
+
   it('keeps the 3D elements inside a <Scene3D>', () => {
     expect(() => layersOf(<Mesh geometry={{ kind: 'box' }} />)).toThrow(/<Mesh> must be inside a <Scene3D>/);
     expect(() => layersOf(<Layer id="l"><AmbientLight /></Layer>)).toThrow(/<AmbientLight> must be inside a <Scene3D>/);
+    expect(() => layersOf(<SpotLight position={[0, 0, 0]} />)).toThrow(/<SpotLight> must be inside a <Scene3D>/);
   });
 
   it('keeps 2D elements out of a <Scene3D>', () => {
@@ -218,6 +247,8 @@ describe('<Scene3D> errors', () => {
     expect(() => scene(<Mesh geometry={{ kind: 'teapot' }} />)).toThrow(/geometry.kind must be box/);
     // @ts-expect-error a missing position
     expect(() => scene(<PointLight />)).toThrow(/<PointLight> needs a position/);
+    // @ts-expect-error a missing position
+    expect(() => scene(<SpotLight />)).toThrow(/<SpotLight> needs a position/);
     // @ts-expect-error a missing src
     expect(() => scene(<Model />)).toThrow(/<Model> needs a src/);
     // @ts-expect-error a missing font

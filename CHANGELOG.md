@@ -48,6 +48,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - `--input` sends scripted pointer, mouse, key and wheel events to an HTML page on the virtual clock; `doctor` says when a page waits for a click.
 - `DOMParser` parses XML as XML (namespaces, CDATA, comments, `parsererror`), and `XMLHttpRequest.responseXML` and `responseType = 'document'` return XML documents.
 - `XMLHttpRequest`, and the `UIEvent`, `MouseEvent`, `PointerEvent`, `WheelEvent`, `KeyboardEvent` and `ProgressEvent` globals.
+- `<SpotLight>` and `<Scene3D fog>`, which the engine already drew from scene JSON; `fog` was dropped before (#197).
 
 ### Changed
 

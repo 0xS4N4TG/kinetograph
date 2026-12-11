@@ -116,6 +116,7 @@ export const ELEMENT_NAMES: Record<string, string> = {
   'kg-ambient-light': 'AmbientLight',
   'kg-directional-light': 'DirectionalLight',
   'kg-point-light': 'PointLight',
+  'kg-spot-light': 'SpotLight',
   'kg-mesh': 'Mesh',
   'kg-model': 'Model',
   'kg-text3d': 'Text3D',
@@ -579,6 +580,13 @@ class Emitter {
           if (node.props.position === undefined) throw new Error('<PointLight> needs a position');
           lights.push({ type: 'point', ...pick(node.props, ['position', 'color', 'intensity', 'range']) } as Light3DJson);
           break;
+        case 'kg-spot-light':
+          if (node.props.position === undefined) throw new Error('<SpotLight> needs a position');
+          lights.push({
+            type: 'spot',
+            ...pick(node.props, ['position', 'direction', 'angle', 'penumbra', 'color', 'intensity', 'range', 'castShadow', 'shadow']),
+          } as Light3DJson);
+          break;
         case 'kg-sequence':
           throw new Error('<Sequence> cannot be inside <Scene3D>: put it around the <Scene3D>');
         default:
@@ -782,6 +790,7 @@ class Emitter {
           ...(props.environment !== undefined
             ? { environment: typeof props.environment === 'string' ? { src: props.environment } : props.environment }
             : {}),
+          ...pick(props, ['fog']),
           ...this.scene3d(element),
           ...commonOf(props, name),
         } as LayerJson;
@@ -790,6 +799,7 @@ class Emitter {
       case 'kg-ambient-light':
       case 'kg-directional-light':
       case 'kg-point-light':
+      case 'kg-spot-light':
       case 'kg-mesh':
       case 'kg-model':
       case 'kg-text3d':
