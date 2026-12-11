@@ -66,6 +66,13 @@ async function runCommand(argv: string[], io: Io): Promise<number> {
   }
 
   const found = findCommand(argv);
+  // A group of commands (`skills update`, `audio analyze`) alone, or with --help: list its subcommands.
+  const group = commands.filter((c) => c.name.startsWith(`${argv[0]} `));
+  if (!found && group.length > 0 && (argv.length === 1 || argv[1] === '--help' || argv[1] === '-h')) {
+    const width = Math.max(...group.map((c) => c.name.length));
+    io.out(`usage: kinetograph ${argv[0]} <command> [options]\n\n${group.map((c) => `  ${c.name.padEnd(width)}  ${c.summary}`).join('\n')}\n`);
+    return 0;
+  }
   if (!found) return await fail(new CliError('INVALID_ARG', `unknown command "${argv[0]}"; kinetograph --help lists the commands`));
   const { command, rest } = found;
   const spec = { name: command.name, positionals: command.positionals, options: allOptions(command) };
