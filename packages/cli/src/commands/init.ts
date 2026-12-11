@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { mappedModuleDeclarations } from '../bundle.js';
 import { CliError } from '../errors.js';
 import type { Command } from './types.js';
 
@@ -118,6 +119,7 @@ export const init: Command = {
       files.set('src/index.tsx', INDEX_TSX);
       files.set('src/scenes/Title.tsx', TITLE_SCENE);
       files.set('src/google-fonts.d.ts', GOOGLE_FONTS_DTS);
+      files.set('src/mapped-modules.d.ts', mappedModuleDeclarations());
       files.set('tsconfig.json', json(TSCONFIG));
     }
     files.set(

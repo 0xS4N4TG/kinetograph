@@ -155,6 +155,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - Video matting downloads ONNX Runtime from Microsoft's NuGet package (GitHub releases are gone).
 - A rendered mix keeps its samples: a later render could overwrite an earlier mix (and an effect chain's input) once the node-web-audio-api buffer behind it was collected.
 - On Windows, a static-only FFmpeg's system libraries are read from the `Libs:` line of its `.pc` files, where FFmpeg puts them (#180).
+- `kinetograph init` writes `src/mapped-modules.d.ts`, which declares every module the CLI maps (`remotion`, `@remotion/layout-utils` and the other `@remotion/*` packages, React Native Skia), so `kinetograph check` no longer fails with TS2307 on them; a project made before this gets the file by running `kinetograph init` in it again (#201).
 - `kinetograph skills` and `kinetograph audio`, alone or with `--help`, list their subcommands; they said "unknown command" (#200).
 
 ## 0.3.0 (2026-11-03)
