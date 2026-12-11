@@ -1,10 +1,20 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDomAddon } from '@kinetographdev/compat/dom';
-import { createSceneRoot, Rect, Text, TimelineContext, useTimeline } from '@kinetographdev/react';
+import { createSceneRoot, Rect, Scene3D, Text, TimelineContext, useTimeline } from '@kinetographdev/react';
 import { AbsoluteFill, Img, resetStyleWarnings } from '../src/fill.js';
 import { Freeze } from '../src/timeline.js';
 import { renderAt, timeline } from './scene-harness.js';
+
+let native: { inspect(scene: string, frame: number, baseDir: string): string } | null = null;
+try {
+  native = createRequire(import.meta.url)('@kinetographdev/native');
+} catch {
+  native = null;
+}
 
 let warn: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
@@ -79,6 +89,29 @@ describe('AbsoluteFill', () => {
 
   it('renders nothing for display: none', () => {
     expect(renderAt(<AbsoluteFill style={{ display: 'none' }} />).layers).toEqual([]);
+  });
+
+  it('lays a 3D scene over its column, so the text after it keeps its own y and the fill does not grow (#198)', () => {
+    const config = { id: 'S', width: 1080, height: 1920, fps: 30, durationInFrames: 1, defaultProps: {}, props: {} };
+    const { layers } = renderAt(
+      <AbsoluteFill style={{ backgroundColor: '#dddddd' }}>
+        <Scene3D width={1080} height={1920} />
+        <Text id="label" x={20} y={20} font="DM Sans" size={40} color="#000000">
+          hello
+        </Text>
+      </AbsoluteFill>,
+      0,
+      { config },
+    );
+    const [fill] = layers as any[];
+    expect(fill.children[1]).toMatchObject({ type: 'scene3d', layoutItem: { position: 'absolute' } });
+    expect(fill.children[2].layoutItem).toBeUndefined();
+    if (native === null) return;
+    const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+    const scene = { width: 1080, height: 1920, fps: 30, durationInFrames: 1, fonts: { 'DM Sans': 'assets/fonts/DMSans-Medium.ttf' }, layers };
+    const [laid] = JSON.parse(native.inspect(JSON.stringify(scene), 0, repo)).layers;
+    expect(laid.children[2].transform.y).toBe(20);
+    expect(laid.bounds.height).toBe(1920);
   });
 
   it('follows the composition size', () => {
