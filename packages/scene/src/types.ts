@@ -1677,7 +1677,30 @@ export type Light3DJson =
       castShadow?: boolean;
       shadow?: Shadow3DOptions;
     }
-  | { type: 'point'; position: Vec3; color?: ColorString; intensity?: Num; range?: Num };
+  | { type: 'point'; position: Vec3; color?: ColorString; intensity?: Num; range?: Num }
+  | {
+      type: 'spot';
+      position: Vec3;
+      /** The way the cone points. Default `[0, 0, -1]`. */
+      direction?: Vec3;
+      /** Half-angle of the cone in degrees, 0 to 90. Default 30. */
+      angle?: Num;
+      /** 0 to 1: the share of the cone, from its edge in, over which the light fades. Default 0.2. */
+      penumbra?: Num;
+      color?: ColorString;
+      intensity?: Num;
+      range?: Num;
+      castShadow?: boolean;
+      shadow?: Shadow3DOptions;
+    };
+
+/**
+ * Depth fog over the objects (not the environment background): linear from `near` to `far`, by distance from the
+ * camera, or `1 - exp(-(density * distance)^2)` with `density`. Not animated.
+ */
+export type Fog3DJson =
+  | { color?: ColorString; near: number; far: number }
+  | { color?: ColorString; density: number };
 
 /**
  * Image-based lighting: an equirectangular picture of the surroundings. Its centre is toward +x and its top is +y, as
@@ -1708,6 +1731,7 @@ export interface Scene3DLayer extends LayerBase {
   environment?: Environment3DJson;
   /** At most 8. */
   lights?: Light3DJson[];
+  fog?: Fog3DJson;
   objects?: Object3DJson[];
 }
 

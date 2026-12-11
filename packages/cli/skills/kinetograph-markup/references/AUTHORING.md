@@ -532,13 +532,14 @@ Shadows and filters are drawn (SCENE.md, "canvas"; checked against Chrome by `cr
 
 ### 6.6 The 3D layer
 
-`<Scene3D width height msaa? environment?>` is a `scene3d` layer (SCENE.md, "scene3d"); it takes the common layer props
+`<Scene3D width height msaa? environment? fog?>` is a `scene3d` layer (SCENE.md, "scene3d"); it takes the common layer props
 (`x`, `rotateY`, `effects`, `blendMode`, ...) and these children, all of which must be inside it:
 
 | Element | Props |
 |---|---|
 | `<Camera3D>` | `type`, `fov`, `height`, `near`, `far`, `position`, `target`, `up`. At most one. |
 | `<AmbientLight>`, `<DirectionalLight>`, `<PointLight>` | `color`, `intensity`; `direction`, `castShadow`, `shadow`; `position`, `range`. |
+| `<SpotLight position>` | `direction`, `angle` (half-angle, degrees), `penumbra`, `color`, `intensity`, `range`, `castShadow`, `shadow`. |
 | `<Mesh geometry material?>` | `geometry` is `{ kind: 'box' \| 'sphere' \| 'plane' \| 'cylinder' \| 'torus', ... }`. |
 | `<Model src material? animation? time? loop?>` | A glTF or GLB file. `animation` is the name or position of one of its clips; `time` is seconds into the clip (default `frame / fps`), `loop` (default true) says what a clip does at its end. |
 | `<Text3D font size depth align lineHeight material>` | The text is the children (strings and numbers); `weight` and `fontStyle` pick the font key as for `<Text>`. |
@@ -547,6 +548,7 @@ Shadows and filters are drawn (SCENE.md, "canvas"; checked against Chrome by `cr
 
 `environment` is the path of an equirectangular `.hdr`, `.png` or `.jpg` that lights the scene (image-based lighting), or
 `{ src, intensity, rotation, background, backgroundIntensity, backgroundBlur }` (SCENE.md, "scene3d", "environment").
+`fog` is `{ color, near, far }` (linear) or `{ color, density }` (exponential squared), over the objects only.
 
 Every object takes `position`, `rotation` (degrees), `scale` (a number or `[x, y, z]`), `visible` and `id`; `<Mesh>`,
 `<Model>`, `<Text3D>` and `<Extrude>` also take `castShadow` and `receiveShadow`, which do something under a
@@ -694,7 +696,8 @@ Mapping onto the engine:
   as the DOM around it (the Remotion compatibility docs, `/docs/compat/`; ENGINE.md §10.1); a `Sequence` of native elements keeps its own positions.
 - `AbsoluteFill` is `<Layer layout={{ flexDirection: 'column', width, height }} layoutItem={{ position: 'absolute' }}>`
   covering the composition, so its children stack in a column as in CSS and it overlays its siblings, as long as
-  everything inside it is a native element. `style` maps `backgroundColor`/`background` (a colour) to a full-size rect
+  everything inside it is a native element. A `<Layer>`, shape, canvas, 3D scene or video without a `layoutItem` lies
+  over the column at its top left, out of the flow, as in the `div` (ENGINE.md §10.1). `style` maps `backgroundColor`/`background` (a colour) to a full-size rect
   drawn first, `opacity`, and the flex properties (`display`, `flexDirection`, `justifyContent`, `alignItems`,
   `flexWrap`, `gap`, `padding`) to `layout`. With any other style key, a value the layers cannot take (a gradient
   `background`, `display: grid`, a `gap` in `em`), a `className`, or DOM elements anywhere inside it, it is the `div` it is in Remotion (`position: absolute; inset: 0; display: flex; flex-direction: column`, the

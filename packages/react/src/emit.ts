@@ -10,6 +10,7 @@ import {
   importedStylesheets,
   isDomElement,
   mapDomIsland,
+  overlaysSiblings,
   resolveRemoteAsset,
   startDomIsland,
   type StartedIsland,
@@ -115,6 +116,7 @@ export const ELEMENT_NAMES: Record<string, string> = {
   'kg-ambient-light': 'AmbientLight',
   'kg-directional-light': 'DirectionalLight',
   'kg-point-light': 'PointLight',
+  'kg-spot-light': 'SpotLight',
   'kg-mesh': 'Mesh',
   'kg-model': 'Model',
   'kg-text3d': 'Text3D',
@@ -510,9 +512,9 @@ class Emitter {
     return explicit;
   }
 
-  children(nodes: HostNode[], parentPath: string, parentName: string): LayerJson[] {
+  children(nodes: HostNode[], parentPath: string, parentName: string, fillFlow = false): LayerJson[] {
     const out: LayerJson[] = [];
-    this.collect(nodes, parentPath, parentName, out, { next: 0 });
+    this.collect(nodes, parentPath, parentName, out, { next: 0 }, fillFlow);
     return out;
   }
 
@@ -520,8 +522,10 @@ class Emitter {
    * Emits `nodes` into `out`. A `kg-sequence` is transparent: it is recorded in `sequences` (before what is inside it,
    * so the list is in tree order) and its children are emitted as if they stood where it does, taking no place in
    * the index path themselves, so a `<Sequence>` never moves an automatic id (packages/cli/skills/kinetograph-markup/references/AUTHORING.md §11.4).
+   * In `fillFlow` (the column of an `<AbsoluteFill>`'s layer mapping) a `<Layer>`, shape, canvas, 3D scene or video
+   * without a `layoutItem` lies over the column, out of its flow, as it does in the fill's `div` (ENGINE.md §10.1).
    */
-  private collect(nodes: HostNode[], parentPath: string, parentName: string, out: LayerJson[], place: { next: number }): void {
+  private collect(nodes: HostNode[], parentPath: string, parentName: string, out: LayerJson[], place: { next: number }, fillFlow = false): void {
     for (const node of nodes) {
       if (node.kind === 'text') {
         // The reconciler refuses these on the way in; this keeps `emit` honest on its own.
@@ -532,7 +536,7 @@ class Emitter {
         const record: SequenceJson = { ...sequence, layer: null, ...sequenceNames(sequence.name, node.origin) };
         this.sequences.push(record);
         const before = out.length;
-        this.collect(node.children, parentPath, parentName, out, place);
+        this.collect(node.children, parentPath, parentName, out, place, fillFlow);
         // The group its children are in: the `<Layer>` a Sequence renders, unless it has `layout="none"`.
         if (wrapped && out.length > before) record.layer = out[before]!.id;
         continue;
@@ -549,7 +553,8 @@ class Emitter {
         continue;
       }
       const layer = this.element(node, path);
-      if (layer !== null) out.push(layer);
+      if (layer === null) continue;
+      out.push(fillFlow && layer.layoutItem === undefined && overlaysSiblings(node) ? ({ ...layer, layoutItem: { position: 'absolute' } } as LayerJson) : layer);
     }
   }
 
@@ -574,6 +579,13 @@ class Emitter {
         case 'kg-point-light':
           if (node.props.position === undefined) throw new Error('<PointLight> needs a position');
           lights.push({ type: 'point', ...pick(node.props, ['position', 'color', 'intensity', 'range']) } as Light3DJson);
+          break;
+        case 'kg-spot-light':
+          if (node.props.position === undefined) throw new Error('<SpotLight> needs a position');
+          lights.push({
+            type: 'spot',
+            ...pick(node.props, ['position', 'direction', 'angle', 'penumbra', 'color', 'intensity', 'range', 'castShadow', 'shadow']),
+          } as Light3DJson);
           break;
         case 'kg-sequence':
           throw new Error('<Sequence> cannot be inside <Scene3D>: put it around the <Scene3D>');
@@ -663,7 +675,7 @@ class Emitter {
             type: 'group',
             ...pick(props, ['preserve3d', 'passThrough', 'layout', 'glsl', 'canvas']),
             ...commonOf(props, name),
-            children: this.children(element.children, path, name),
+            children: this.children(element.children, path, name, props.domFill !== undefined && props.layout !== undefined),
           } as LayerJson;
         } finally {
           if (kept) this.inside -= 1;
@@ -778,6 +790,7 @@ class Emitter {
           ...(props.environment !== undefined
             ? { environment: typeof props.environment === 'string' ? { src: props.environment } : props.environment }
             : {}),
+          ...pick(props, ['fog']),
           ...this.scene3d(element),
           ...commonOf(props, name),
         } as LayerJson;
@@ -786,6 +799,7 @@ class Emitter {
       case 'kg-ambient-light':
       case 'kg-directional-light':
       case 'kg-point-light':
+      case 'kg-spot-light':
       case 'kg-mesh':
       case 'kg-model':
       case 'kg-text3d':

@@ -6,7 +6,7 @@ and why it was not done.
 
 ## How the linked ffmpeg is built
 
-- `scripts/build-ffmpeg.sh` builds ffmpeg `n9.0.1` as static libraries (`--enable-static --disable-shared
+- `scripts/build-ffmpeg.sh` builds ffmpeg `n9.1` as static libraries (`--enable-static --disable-shared
   --enable-pic --disable-autodetect --disable-programs`), LGPL only (the script ends by checking `config.h`).
   `--disable-autodetect` means nothing is enabled unless the script names it. On Linux it enables `--enable-ffnvcodec
   --enable-nvenc` (header-only: NVENC loads the driver's library with `dlopen`, so nothing is linked), `libopenh264`
