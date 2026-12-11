@@ -58,9 +58,32 @@ export async function renderAudio(options: {
   // Loaded here, not at the top, so that a project's bundle (which carries this file but never renders) can be
   // imported without the native audio library being resolvable from the project.
   const { OfflineAudioContext } = await import('node-web-audio-api');
-  const ctx = new OfflineAudioContext(CHANNELS, length, sampleRate);
   const timeOf = (frame: number): number => (frame - first) / fps;
+  // node-web-audio-api registers a `suspend` on a worker thread, so `startRendering` can take the renderer first; the
+  // engine then refuses that suspend (InvalidStateError) and its page-audio calls are never made. Such a render is
+  // thrown away and made again on a fresh context.
+  for (let attempt = 1; ; attempt++) {
+    const ctx = new OfflineAudioContext(CHANNELS, length, sampleRate);
+    const result = await renderOnce(ctx, options, { fps, first, last, sampleRate, timeOf });
+    if (result !== null) return result;
+    if (attempt === RENDER_ATTEMPTS) {
+      throw new Error(
+        `renderAudio: page audio could not be scheduled in ${RENDER_ATTEMPTS} tries: each time the render started before a suspend for the page's calls was registered (node-web-audio-api refused it with InvalidStateError)`,
+      );
+    }
+  }
+}
 
+/** Tries before `renderAudio` gives up on a render whose page-audio suspends were refused. */
+const RENDER_ATTEMPTS = 3;
+
+/** One render on `ctx`; null when a page-audio suspend was refused, so the render is missing calls. */
+async function renderOnce(
+  ctx: OfflineAudioContext,
+  options: Parameters<typeof renderAudio>[0],
+  { fps, first, last, sampleRate, timeOf }: { fps: number; first: number; last: number; sampleRate: number; timeOf: (frame: number) => number },
+): Promise<AudioPcm | null> {
+  const { clips } = options;
   for (const { frame, callback } of registeredCallbacks(first, last)) {
     try {
       await callback(ctx, timeOf(frame));
@@ -84,9 +107,10 @@ export async function renderAudio(options: {
     options.pageAudio && options.pageAudio.length > 0
       ? await scheduleGraph(ctx, options.pageAudio, { fps, first, sampleRate, loadFile: (path) => decode(ctx, path, options.baseDir, options.decodeAudio) })
       : null;
-  const rendered = await ctx.startRendering();
+  // Both awaited at once, so a suspend that fails while the render runs is never an unhandled rejection.
+  const [rendered, refused] = await Promise.all([ctx.startRendering(), graph ? graph.done : false]);
+  if (refused) return null;
   if (graph) {
-    await graph.done;
     // A call the mix could not make (a node it lacks) is said, not left as silence.
     for (const problem of graph.problems) console.warn(`page audio: ${problem}`);
   }

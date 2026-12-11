@@ -83,6 +83,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ### Fixed
 
+- Page audio under CPU load: a render that started before a page-audio `suspend` was registered lost those calls and left an unhandled rejection; it is now made again, up to 3 tries, then fails with the cause.
 - Inside an `<AbsoluteFill>` of native elements, a `<Layer>`, shape, canvas, 3D scene or video lies over the column instead of taking room in it, as in the fill's `div`, so a `<Text>` after a `<Scene3D>` keeps its own `y` (#198).
 - `firstChild`, `lastChild`, `nextSibling` and `previousSibling` are on `Node.prototype`, so a getter taken from it (as Svelte's runtime does) reads elements and text nodes alike.
 - A `setTimeout` made while a frame is held open waits while a message (`postMessage`, a `MessageChannel` port) is still being delivered, so a page that presents from a posted task is not cut short by its own watchdog timeout.
