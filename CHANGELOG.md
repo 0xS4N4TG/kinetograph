@@ -51,6 +51,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ### Changed
 
+- FFmpeg 9.1 (was 9.0.1) is linked into the addon and built into `bin/ffmpeg`.
 - A WebGPU call that is invalid is reported every frame (an error under `--strict`) even when the page catches it; `popErrorScope` resolves with the error.
 - Dependencies are bundled as a browser bundler resolves them (`module` field and `import` condition before `main`), so a package is in the bundle once.
 - A `setTimeout` made while a frame is held open fires when nothing else is moving, so a Suspense reveal does not stall the frame.
@@ -81,6 +82,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ### Fixed
 
+- Inside an `<AbsoluteFill>` of native elements, a `<Layer>`, shape, canvas, 3D scene or video lies over the column instead of taking room in it, as in the fill's `div`, so a `<Text>` after a `<Scene3D>` keeps its own `y` (#198).
 - `firstChild`, `lastChild`, `nextSibling` and `previousSibling` are on `Node.prototype`, so a getter taken from it (as Svelte's runtime does) reads elements and text nodes alike.
 - A `setTimeout` made while a frame is held open waits while a message (`postMessage`, a `MessageChannel` port) is still being delivered, so a page that presents from a posted task is not cut short by its own watchdog timeout.
 - The bundle takes `react-dom` from the CLI, as it takes `react`, so a project whose own `react-dom` is another patch version no longer fails with "Incompatible React versions".
@@ -154,6 +156,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - A rendered mix keeps its samples: a later render could overwrite an earlier mix (and an effect chain's input) once the node-web-audio-api buffer behind it was collected.
 - On Windows, a static-only FFmpeg's system libraries are read from the `Libs:` line of its `.pc` files, where FFmpeg puts them (#180).
 - `kinetograph init` writes `src/mapped-modules.d.ts`, which declares every module the CLI maps (`remotion`, `@remotion/layout-utils` and the other `@remotion/*` packages, React Native Skia), so `kinetograph check` no longer fails with TS2307 on them; a project made before this gets the file by running `kinetograph init` in it again (#201).
+- `kinetograph skills` and `kinetograph audio`, alone or with `--help`, list their subcommands; they said "unknown command" (#200).
 
 ## 0.3.0 (2026-11-03)
 

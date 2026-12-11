@@ -694,7 +694,8 @@ Mapping onto the engine:
   as the DOM around it (the Remotion compatibility docs, `/docs/compat/`; ENGINE.md §10.1); a `Sequence` of native elements keeps its own positions.
 - `AbsoluteFill` is `<Layer layout={{ flexDirection: 'column', width, height }} layoutItem={{ position: 'absolute' }}>`
   covering the composition, so its children stack in a column as in CSS and it overlays its siblings, as long as
-  everything inside it is a native element. `style` maps `backgroundColor`/`background` (a colour) to a full-size rect
+  everything inside it is a native element. A `<Layer>`, shape, canvas, 3D scene or video without a `layoutItem` lies
+  over the column at its top left, out of the flow, as in the `div` (ENGINE.md §10.1). `style` maps `backgroundColor`/`background` (a colour) to a full-size rect
   drawn first, `opacity`, and the flex properties (`display`, `flexDirection`, `justifyContent`, `alignItems`,
   `flexWrap`, `gap`, `padding`) to `layout`. With any other style key, a value the layers cannot take (a gradient
   `background`, `display: grid`, a `gap` in `em`), a `className`, or DOM elements anywhere inside it, it is the `div` it is in Remotion (`position: absolute; inset: 0; display: flex; flex-direction: column`, the

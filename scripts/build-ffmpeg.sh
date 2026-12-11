@@ -19,10 +19,10 @@
 # The script ends by checking ffmpeg's own licence line.
 set -euo pipefail
 
-FFMPEG_REF=n9.0.1             # ffmpeg-sys-next 9.0.x targets ffmpeg 9.0
+FFMPEG_REF=n9.1                # ffmpeg-sys-next 9.1.x targets ffmpeg 9.1
 OPENH264_REF=v2.6.0           # BSD-2-Clause
 LIBVPX_REF=v1.15.0            # BSD-3-Clause
-NVCODEC_REF=n13.0.19.1        # ffnvcodec headers, MIT; ffmpeg 9.0 wants API 13.0
+NVCODEC_REF=n13.0.19.1        # ffnvcodec headers, MIT; ffmpeg 9.1 wants API 13.0
 
 PREFIX=${1:?usage: build-ffmpeg.sh PREFIX}
 mkdir -p "$PREFIX"
