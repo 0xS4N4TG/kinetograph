@@ -5,6 +5,8 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+## 0.4.0 (2026-12-13)
+
 ### Added
 
 - `render --sequence` writes one PNG or JPEG per frame (`--image-format png|jpeg`), and honours `--range` and `--scale` (#103).
