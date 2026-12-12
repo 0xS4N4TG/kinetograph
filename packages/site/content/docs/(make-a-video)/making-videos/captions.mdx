@@ -39,7 +39,7 @@ export const Subtitles = () => {
 
 ## The functions
 
-`parseSrt` and `parseVtt` return `{ captions }`. `createTikTokStyleCaptions` groups word captions into pages, so you can highlight the word being said.
+`parseSrt` and `parseVtt` return `{ captions }`. `createTikTokStyleCaptions` groups word captions into pages, so you can highlight the word being said. A new page starts only before a word whose text begins with a space, as in Whisper output; `parseSrt` trims each cue, as Remotion's does, so an SRT with one word per cue runs together on one page.
 
 Read the file at the top of the module, once. Kinetograph does not make the timings. Bring them from your own speech-to-text tool.
 

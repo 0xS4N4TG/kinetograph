@@ -29,7 +29,7 @@ import {
   useVideoConfig,
 } from 'remotion';
 import { Gif } from '@remotion/gif';
-import { createTikTokStyleCaptions, parseSrt } from '@remotion/captions';
+import { createTikTokStyleCaptions } from '@remotion/captions';
 import { loadFont } from '@remotion/google-fonts/Inter';
 import { Layer, Rect, Text, dropShadow, linearGradient } from '@kinetographdev/core';
 
@@ -41,55 +41,28 @@ const FPS = 30;
 const DURATION = 180;
 const ACCENT = '#ffd23f';
 
-// ---- captions: one cue per word, grouped into pages ----
+// ---- captions: one caption per word, grouped into pages ----
 
-const SRT = `1
-00:00:00,400 --> 00:00:00,750
-Every
-
-2
-00:00:00,750 --> 00:00:01,000
- frame
-
-3
-00:00:01,000 --> 00:00:01,300
- of
-
-4
-00:00:01,300 --> 00:00:01,900
- this
-
-5
-00:00:01,900 --> 00:00:02,600
- clip
-
-6
-00:00:02,700 --> 00:00:03,050
- is
-
-7
-00:00:03,050 --> 00:00:03,600
- decoded
-
-8
-00:00:03,600 --> 00:00:04,000
- in
-
-9
-00:00:04,000 --> 00:00:04,500
- Rust,
-
-10
-00:00:04,600 --> 00:00:05,000
- not
-
-11
-00:00:05,000 --> 00:00:05,700
- Chrome.
-`;
+// Word timings as a transcriber such as Whisper gives them: every word after the
+// first starts with a space. createTikTokStyleCaptions only starts a new page
+// before such a word, and keeps the space between words. (parseSrt trims each
+// cue, as Remotion's does, so an SRT of single words would run together.)
+const WORDS: [text: string, startMs: number, endMs: number][] = [
+  ['Every', 400, 750],
+  [' frame', 750, 1000],
+  [' of', 1000, 1300],
+  [' this', 1300, 1900],
+  [' clip', 1900, 2600],
+  [' is', 2700, 3050],
+  [' decoded', 3050, 3600],
+  [' in', 3600, 4000],
+  [' Rust,', 4000, 4500],
+  [' not', 4600, 5000],
+  [' Chrome.', 5000, 5700],
+];
 
 const { pages } = createTikTokStyleCaptions({
-  captions: parseSrt({ input: SRT }).captions,
+  captions: WORDS.map(([text, startMs, endMs]) => ({ text, startMs, endMs, timestampMs: null, confidence: null })),
   combineTokensWithinMilliseconds: 1400,
 });
 
