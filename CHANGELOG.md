@@ -7,7 +7,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ### Fixed
 
-- The first parallel render of a `<Lottie animationData>` on a cold cache no longer fails with `ENOENT`: each render worker writes the cache file under a temporary name of its own.
+- The first parallel render of a `<Lottie animationData>` or an RN-Skia `<Canvas>` on a cold cache no longer fails with `ENOENT`: each render worker writes the cache file under a temporary name of its own.
 
 ## 0.4.0 (2026-12-13)
 
