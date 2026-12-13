@@ -36,6 +36,8 @@ export const realTimers = {
 };
 
 const RealDate = globalThis.Date;
+/** The wall clock's time in ms, while `Date.now()` is the virtual one. Never for what a frame draws. */
+export const realDateNow = (): number => RealDate.now();
 const realCrypto = (globalThis as { crypto?: { getRandomValues?: unknown; randomUUID?: unknown } }).crypto;
 const realGetRandomValues = realCrypto?.getRandomValues;
 const realRandomUUID = realCrypto?.randomUUID;

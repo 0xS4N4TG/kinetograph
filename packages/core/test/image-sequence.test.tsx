@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ReactNode } from 'react';
@@ -92,6 +92,37 @@ describe('<ImageSequence>', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('says once that files before startNumber are not shown, as a sequence numbered from 0 is under the default', () => {
+    const dir = numbered(0, 5, (n) => `ae_${String(n).padStart(4, '0')}.png`);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const node = <ImageSequence src={join(dir, 'ae_####.png')} {...size} />;
+      expect(shownAt(node, 0)).toBe('ae_0001.png');
+      expect(shownAt(node, 1)).toBe('ae_0002.png');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain('startNumber={0}');
+      expect(shownAt(<ImageSequence src={join(dir, 'ae_####.png')} startNumber={0} {...size} />, 0)).toBe('ae_0000.png');
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps the file list of a folder unchanged for 2 s, and reads a newer one again', () => {
+    const dir = shots(3);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(dir, old, old);
+    const node = <ImageSequence src={join(dir, 'shot_####.png')} {...size} />;
+    expect(shownAt(node, 10)).toBe('shot_0003.png');
+    // A file added with the folder's time put back, as a filesystem with coarse times can show it: the list is kept.
+    writeFileSync(join(dir, 'shot_0004.png'), '');
+    utimesSync(dir, old, old);
+    expect(shownAt(node, 10)).toBe('shot_0003.png');
+    // Changed just now: read again, and again while it is that recent.
+    utimesSync(dir, new Date(), new Date());
+    expect(shownAt(node, 10)).toBe('shot_0004.png');
   });
 
   it('sees files written after the folder was first read', () => {

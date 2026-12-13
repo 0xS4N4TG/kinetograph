@@ -9,6 +9,7 @@ import { isAbsolute, resolve } from 'node:path';
 import type { ReactNode } from 'react';
 import { getDomEnvironment } from '@kinetographdev/compat/dom';
 import { Img, type ImgProps } from './fill.js';
+import { realDateNow } from './determinism.js';
 import { useCurrentFrame } from './timeline.js';
 import { reportUnsupported } from './unsupported.js';
 import { warnOnce } from './warn.js';
@@ -91,7 +92,10 @@ interface Numbers {
 
 // The numbers of each sequence's files, by folder and pattern, with the folder's modification time when they were read:
 // a file written or removed since (a render still running while Studio is open) changes it, and the folder is read again.
-const counts = new Map<string, { mtimeMs: number; numbers: Numbers }>();
+const counts = new Map<string, { mtimeMs: number; readAt: number; numbers: Numbers }>();
+
+/** A folder changed this recently (ms, by the wall clock) when it was read is read again: HFS+, FAT and NFS keep coarse times. */
+const MTIME_GRAIN_MS = 2000;
 
 /** The first and last numbers of the files of `src` on disk. */
 function numbersOf(src: string): Numbers {
@@ -99,14 +103,14 @@ function numbersOf(src: string): Numbers {
   const nameAt = Math.max(before.lastIndexOf('/'), before.lastIndexOf('\\')) + 1;
   const folder = onDisk(before.slice(0, nameAt) || '.');
   const key = `${folder}\0${before.slice(nameAt)}\0${after}\0${pad}`;
-  let mtimeMs = -1;
+  let mtimeMs = -Infinity;
   try {
     mtimeMs = statSync(folder).mtimeMs;
   } catch {
     // No folder: no pictures, and the first frame is reported as missing.
   }
   const known = counts.get(key);
-  if (known !== undefined && known.mtimeMs === mtimeMs) return known.numbers;
+  if (known !== undefined && known.mtimeMs === mtimeMs && known.readAt - mtimeMs > MTIME_GRAIN_MS) return known.numbers;
   const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const name = new RegExp(`^${escape(before.slice(nameAt))}(\\d{${Math.max(pad, 1)},})${escape(after)}$`);
   const numbers = { first: -1, last: -1 };
@@ -123,7 +127,7 @@ function numbersOf(src: string): Numbers {
     numbers.last = Math.max(numbers.last, n);
     numbers.first = numbers.first === -1 ? n : Math.min(numbers.first, n);
   }
-  counts.set(key, { mtimeMs, numbers });
+  counts.set(key, { mtimeMs, readAt: realDateNow(), numbers });
   return numbers;
 }
 
@@ -132,14 +136,19 @@ function countOf(src: string, startNumber: number): number {
   return Math.max(numbersOf(src).last - startNumber + 1, 0);
 }
 
-/** Says once when the folder has the sequence's files but none numbered `startNumber`, the usual cause of a blank one. */
+/**
+ * Says once when the folder's files do not start at `startNumber`: some before it are never shown (a sequence numbered
+ * from 0, as After Effects writes them, under the default of 1), or none is at it, the usual cause of a blank one.
+ */
 function checkStart(src: string, startNumber: number): void {
   const { first, last } = numbersOf(src);
-  if (first === -1 || existsSync(onDisk(sequenceFile(src, startNumber)))) return;
-  warnOnce(
-    `ImageSequence:${src}:${startNumber}`,
-    `<ImageSequence> ${src}: no file is numbered ${startNumber} (startNumber), but files ${first} to ${last} are there; set startNumber={${first}}.`,
-  );
+  if (first === -1 || first === startNumber) return;
+  const key = `ImageSequence:${src}:${startNumber}`;
+  if (first < startNumber) {
+    warnOnce(key, `<ImageSequence> ${src}: files ${first} to ${last} are there, so the ${startNumber - first} before startNumber ${startNumber} are not shown; set startNumber={${first}} to show them.`);
+  } else if (!existsSync(onDisk(sequenceFile(src, startNumber)))) {
+    warnOnce(key, `<ImageSequence> ${src}: no file is numbered ${startNumber} (startNumber), but files ${first} to ${last} are there; set startNumber={${first}}.`);
+  }
 }
 
 /** Forgets the folders read (for tests). */
@@ -175,9 +184,9 @@ export function ImageSequence({ src, startNumber = 1, trimBefore, trimAfter, loo
     loop,
     count: () => countOf(src, startNumber),
   });
+  checkStart(src, startNumber);
   const file = sequenceFile(src, number);
   if (!existsSync(onDisk(file))) {
-    checkStart(src, startNumber);
     reportUnsupported('ImageSequence', 'src', file, 'cannot load a resource: the sequence has no file for this frame, so the frame is drawn without it');
     return null;
   }
