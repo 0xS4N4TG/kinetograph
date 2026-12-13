@@ -120,31 +120,102 @@ pub fn paint_svg(
         )
     });
     if let Some(key) = &key
-        && let Some(hit) = SVG_PAINTS.with(|c| c.borrow().get(key).cloned())
+        && let Some(hit) = SVG_PAINTS.with(|c| c.borrow_mut().get(request.time, key))
     {
         return hit;
     }
     let painted = paint_serialized(doc, request, size, id, path, serialized);
     if let Some(key) = key {
-        SVG_PAINTS.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.len() >= SVG_PAINTS_MAX {
-                c.clear();
-            }
-            c.insert(key, painted.clone());
-        });
+        SVG_PAINTS.with(|c| c.borrow_mut().insert(request.time, key, painted.clone()));
     }
     painted
 }
 
 type SvgKey = (String, String, String, [u64; 2], [u64; 2], bool);
 
-/// How many painted SVGs are kept before the lot is dropped.
-const SVG_PAINTS_MAX: usize = 4096;
+/// The bytes of painted SVGs (source and layers) kept from one frame to the next before those the last frame did not
+/// use are dropped. An SVG that changes every frame never hits, and its source alone can be hundreds of KB.
+const SVG_PAINT_BYTES: usize = 64 << 20;
+
+/// The painted SVGs of this thread, bounded by their bytes and trimmed between frames only (when the request's clock
+/// moves), so a frame that paints more than the bound still paints each SVG once.
+struct SvgPaints {
+    map: std::collections::HashMap<SvgKey, KeptPaint>,
+    bytes: usize,
+    cap: usize,
+    /// The clock of the frame being painted, and its number among the frames seen.
+    time: u64,
+    frame: u64,
+}
+
+struct KeptPaint {
+    paint: SvgPaint,
+    bytes: usize,
+    /// The last frame that used it.
+    frame: u64,
+}
+
+impl SvgPaints {
+    /// Starts a frame when `time` is not the clock of the last call: past the bound, only what the frame before used
+    /// is kept.
+    fn at(&mut self, time: f64) {
+        if time.to_bits() == self.time {
+            return;
+        }
+        self.time = time.to_bits();
+        if self.bytes > self.cap {
+            let last = self.frame;
+            self.map.retain(|_, kept| kept.frame == last);
+            self.bytes = self.map.values().map(|kept| kept.bytes).sum();
+        }
+        self.frame += 1;
+    }
+
+    fn get(&mut self, time: f64, key: &SvgKey) -> Option<SvgPaint> {
+        self.at(time);
+        let kept = self.map.get_mut(key)?;
+        kept.frame = self.frame;
+        Some(kept.paint.clone())
+    }
+
+    fn insert(&mut self, time: f64, key: SvgKey, paint: SvgPaint) {
+        self.at(time);
+        let bytes =
+            key.0.len() + key.1.len() + key.2.len() + paint.layer.as_ref().map_or(0, value_bytes);
+        let kept = KeptPaint {
+            paint,
+            bytes,
+            frame: self.frame,
+        };
+        if let Some(old) = self.map.insert(key, kept) {
+            self.bytes -= old.bytes;
+        }
+        self.bytes += bytes;
+    }
+}
+
+/// About what `value` holds in memory: its nodes and the text in them.
+fn value_bytes(value: &Value) -> usize {
+    std::mem::size_of::<Value>()
+        + match value {
+            Value::String(text) => text.len(),
+            Value::Array(items) => items.iter().map(value_bytes).sum(),
+            Value::Object(fields) => fields
+                .iter()
+                .map(|(name, v)| name.len() + value_bytes(v))
+                .sum(),
+            _ => 0,
+        }
+}
 
 thread_local! {
-    static SVG_PAINTS: std::cell::RefCell<std::collections::HashMap<SvgKey, SvgPaint>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    static SVG_PAINTS: std::cell::RefCell<SvgPaints> = std::cell::RefCell::new(SvgPaints {
+        map: std::collections::HashMap::new(),
+        bytes: 0,
+        cap: SVG_PAINT_BYTES,
+        time: 0,
+        frame: 0,
+    });
 }
 
 fn paint_serialized(
@@ -495,6 +566,47 @@ mod tests {
             r##"{{"width": 20, "height": 20, "fps": 30, "durationInFrames": 1, "layers": [{layer}]}}"##
         );
         kinetograph_core::Scene::from_json(&scene, PathBuf::from("/nowhere")).unwrap();
+    }
+
+    /// A line drawing whose path changes every frame: no frame's paint is of use to the next.
+    #[test]
+    fn an_svg_that_changes_every_frame_stays_within_the_bound() {
+        let mut r = request(&scratch("bound"), None);
+        let html = |i: usize| {
+            format!(
+                r##"<svg id="s" width="20" height="20"><path d="M0 0 L{i} 3 {}" fill="none" stroke="#ff0000"/></svg>"##,
+                "L1 2 L3 4 ".repeat(100)
+            )
+        };
+        let kept = || SVG_PAINTS.with(|c| (c.borrow().bytes, c.borrow().map.len()));
+        let first = paint(&html(0), &r);
+        assert!(first.layer.is_some());
+        let (one, _) = kept();
+        assert!(one > 2000, "the paint was not kept: {one} bytes");
+        // The same SVG again in the same frame is the kept paint.
+        assert_eq!(paint(&html(0), &r).layer, first.layer);
+        assert_eq!(kept(), (one, 1));
+        SVG_PAINTS.with(|c| c.borrow_mut().cap = one * 4);
+        let mut most = 0;
+        for i in 1..300 {
+            r.time = i as f64 / 30.0;
+            assert!(paint(&html(i), &r).layer.is_some());
+            most = most.max(kept().0);
+        }
+        // The bound, and the one paint that took it past (a later path is a few digits longer).
+        assert!(
+            most <= one * 6,
+            "{most} bytes of painted SVGs held at once, of about {one} each"
+        );
+        // One that was dropped is painted again, the same.
+        r.time = 100.0;
+        assert_eq!(paint(&html(0), &r).layer, first.layer);
+        // A frame that needs more than the bound keeps all of it while it is painted.
+        r.time = 101.0;
+        for i in 0..20 {
+            paint(&html(i), &r);
+        }
+        assert!(kept().1 >= 20);
     }
 
     /// A WebP of 4x4 opaque red, lossless.

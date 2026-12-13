@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- The inline SVG paint cache is bounded by bytes (64 MB a thread), keeping only the last frame's paints past it, so an SVG that changes every frame no longer holds several GB per worker.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
