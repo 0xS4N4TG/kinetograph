@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- RN-Skia `<Text>`, `<TextPath>` and `<Paragraph>` draw unhinted glyphs with linear metrics, as the main painter does, so glyphs and line breaks no longer differ between operating systems.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
