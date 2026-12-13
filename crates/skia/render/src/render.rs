@@ -129,6 +129,7 @@ pub fn render(
     );
     let mut surface = surfaces::raster(&info, None, None)
         .ok_or_else(|| Error("no surface of that size".into()))?;
+    assets.begin_draw();
     let unsupported = draw_nodes(surface.canvas(), nodes, assets, base_dir)?;
     // Skia draws premultiplied; the canvas layer takes straight alpha.
     let straight = ImageInfo::new(
