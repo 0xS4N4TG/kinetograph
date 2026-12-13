@@ -415,6 +415,14 @@ export class AnimationPlaybackEventShim {
  * that show nothing and have nothing left to do, so a long render that keeps making animations does not keep them all.
  */
 const all = new Set<AnimationShim>();
+/**
+ * The animations `tickAnimations` dropped for a reason that holds only from then on (removed, or finished and showing
+ * nothing), with the clock's time when it did. The clock moves back (a Studio seek, a render started again, a
+ * motion-blur sub-frame): those dropped after that time are tracked again, so a frame draws the same in any order.
+ */
+const dropped = new Map<AnimationShim, number>();
+/** The latest time in `dropped`: a clock at or after it brings none back. */
+let latestDrop = -Infinity;
 let sequence = 0;
 /** The animations of each element, in composite order (the order they were made), rebuilt when `all` or a target changes. */
 let byHost = new Map<HostElement, AnimationShim[]>();
@@ -423,6 +431,7 @@ const changed = (): void => {
   stale = true;
 };
 function track(animation: AnimationShim): void {
+  dropped.delete(animation);
   if (!all.has(animation)) {
     all.add(animation);
     changed();
@@ -485,7 +494,8 @@ export class AnimationShim {
   private finishedD = deferred<AnimationShim>();
   private finishNotified = false;
   private persisted = false;
-  private removed = false;
+  /** The clock's time when the animation was removed as replaced; it is removed from then on (`removed`). */
+  private removedAt: number | null = null;
   private readonly listeners = new Map<string, Set<Listener>>();
 
   constructor(effect: AnimationEffectShim | null = null, timeline: AnimationTimelineShim | null = documentTimeline) {
@@ -697,9 +707,9 @@ export class AnimationShim {
   }
   persist(): void {
     this.persisted = true;
-    if (this.removed) {
+    if (this.removedAt !== null) {
       // Back in the stack, at its own place (its composite order).
-      this.removed = false;
+      this.removedAt = null;
       track(this);
       changed();
       touch(this.host());
@@ -896,10 +906,18 @@ export class AnimationShim {
   replaceable(): boolean {
     return !this.removed && this.playState === 'finished' && this.timelineValue instanceof DocumentTimelineShim && this.host() !== null && this.inEffect();
   }
-  /** @internal The removal of a replaced animation: it leaves the stack, and `remove` is queued. */
+  /** Whether the animation was removed as replaced at or before the clock's time. */
+  private get removed(): boolean {
+    return this.removedAt !== null && clock() >= this.removedAt;
+  }
+  /**
+   * @internal The removal of a replaced animation: it leaves the stack, and `remove` is queued. Removed again after the
+   * clock moved back before its removal, it is not told twice.
+   */
   remove(): void {
-    this.removed = true;
-    queued.push({ animation: this, event: new AnimationPlaybackEventShim('remove', { currentTime: this.currentTime, timelineTime: this.timelineTime() }) });
+    const first = this.removedAt === null;
+    this.removedAt = clock();
+    if (first) queued.push({ animation: this, event: new AnimationPlaybackEventShim('remove', { currentTime: this.currentTime, timelineTime: this.timelineTime() }) });
   }
   /**
    * @internal Whether nothing reads the animation until a script uses it again (which tracks it again): it has nothing
@@ -943,6 +961,7 @@ function removeReplaced(): void {
  * pause tasks are done, finished animations resolve `finished` and fire `finish`, and the queued events are dispatched.
  */
 export function tickAnimations(): void {
+  restoreDropped();
   for (const animation of [...all]) animation.tick();
   removeReplaced();
   const events = queued;
@@ -950,11 +969,29 @@ export function tickAnimations(): void {
   for (const { animation, event } of events) animation.dispatchEvent(event);
   // An animation that shows nothing and has nothing left to do (cancelled or never played, removed, or finished without
   // filling) is not read again until a script uses it, which puts it back.
+  // A finished or removed one is kept aside, in case the clock moves back before this time (`dropped`).
   for (const animation of all) {
     if (animation.spent()) {
       all.delete(animation);
       changed();
+      if (animation.playState !== 'idle') {
+        dropped.set(animation, clock());
+        latestDrop = Math.max(latestDrop, clock());
+      }
     }
+  }
+}
+
+/** Tracks again the animations dropped after the clock's time (`dropped`). */
+function restoreDropped(): void {
+  const now = clock();
+  if (now >= latestDrop) return;
+  latestDrop = -Infinity;
+  for (const [animation, at] of dropped) {
+    if (at > now) {
+      track(animation);
+      touch(animation.host());
+    } else latestDrop = Math.max(latestDrop, at);
   }
 }
 
@@ -968,6 +1005,7 @@ export function trackedAnimations(): number {
  * the frame loop whenever it sets the clock.
  */
 export function animationClockMoved(): void {
+  restoreDropped();
   const seen = new Set<HostElement>();
   for (const animation of all) {
     const target = animation.host();
@@ -987,6 +1025,8 @@ export function animationsPending(): boolean {
 /** Forgets every animation (a new render). */
 export function resetAnimations(): void {
   all.clear();
+  dropped.clear();
+  latestDrop = -Infinity;
   changed();
   queued = [];
 }

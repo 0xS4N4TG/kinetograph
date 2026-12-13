@@ -3,7 +3,7 @@
 // pending tasks, finish and cancel, events and promises, getAnimations.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { animatedStyleOf, AnimationShim, KeyframeEffectShim, resetAnimations, setAnimationClock, tickAnimations, trackedAnimations } from '../src/shim/animations.js';
+import { animatedStyleOf, animationClockMoved, AnimationShim, KeyframeEffectShim, resetAnimations, setAnimationClock, tickAnimations, trackedAnimations } from '../src/shim/animations.js';
 import { parseColor } from '../src/shim/css-color.js';
 import { domElementFor } from '../src/shim/element.js';
 import type { HostElement } from '../src/shim/host.js';
@@ -360,5 +360,65 @@ describe('finished animations that no longer show', () => {
     tickAnimations();
     expect(made.slice(0, 5).map((a) => a.playState)).toEqual(['running', 'finished', 'running', 'running', 'running']);
     expect(valueOf(host, 'transform')).toBe('translateX(4.5px)');
+  });
+
+  // Studio scrubs back, and a render can start again: a frame must draw the same whatever frames came before it.
+  describe('when the clock moves back', () => {
+    /** A frame as the frame loop makes it: the clock moves, then the animations update. */
+    const frame = (t: number) => {
+      now = t;
+      animationClockMoved();
+      tickAnimations();
+    };
+    /** Two animations on one element: `first` (no fill) ends at 100 ms; `held` fills, and `over` replaces it at 300 ms. */
+    const scene = () => {
+      now = 0;
+      const { host, el } = element();
+      const first = el.animate({ transform: ['translateX(0px)', 'translateX(10px)'] }, { duration: 100 }) as AnimationShim;
+      const held = el.animate({ opacity: [0, 0.25] }, { duration: 50, fill: 'forwards' }) as AnimationShim;
+      const over = el.animate({ opacity: [0, 0.5] }, { delay: 250, duration: 50, fill: 'forwards' }) as AnimationShim;
+      const removes: number[] = [];
+      held.onremove = () => removes.push(now);
+      return { host, el, first, held, over, removes };
+    };
+    const drawn = (host: HostElement) => `${valueOf(host, 'opacity')}|${valueOf(host, 'transform')}`;
+
+    for (const t of [50, 200]) {
+      it(`draws ${t} ms after a later frame as a fresh render of ${t} ms does`, () => {
+        const fresh = scene();
+        frame(0);
+        frame(t);
+        const expected = { drawn: drawn(fresh.host), held: fresh.held.replaceState, animations: fresh.el.getAnimations().length };
+        resetAnimations();
+
+        const later = scene();
+        frame(0);
+        frame(400);
+        // Past both: `first` finished without filling and `held` was replaced, and neither is tracked.
+        
+        expect(trackedAnimations()).toBe(1);
+        frame(t);
+        expect({ drawn: drawn(later.host), held: later.held.replaceState, animations: later.el.getAnimations().length }).toEqual(expected);
+      });
+    }
+
+    it('tracks again what was dropped for an earlier sub-frame, and tells of a removal once', () => {
+      const { host, held, removes } = scene();
+      frame(0);
+      frame(400);
+      expect(removes).toEqual([400]);
+      // A motion-blur sub-frame moves the clock without an update.
+      now = 50;
+      animationClockMoved();
+      expect(trackedAnimations()).toBe(3);
+      frame(50);
+      expect(held.replaceState).toBe('active');
+      expect(drawn(host)).toBe('0.25|translateX(5px)');
+      frame(500);
+      expect(held.replaceState).toBe('removed');
+      expect(drawn(host)).toBe('0.5|');
+      expect(trackedAnimations()).toBe(1);
+      expect(removes).toEqual([400]);
+    });
   });
 });
