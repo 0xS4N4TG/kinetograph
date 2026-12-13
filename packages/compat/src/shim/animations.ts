@@ -337,13 +337,22 @@ export class KeyframeEffectShim extends AnimationEffectShim {
   }
 
   /**
-   * @internal Whether this effect's value of `property` is the same whatever is under it in the stack, at any
-   * progress: every keyframe of it replaces, and none at 0 or 1 is implied (an implied one is the value underneath).
+   * @internal Whether this effect's value of `property` is the same whatever is under it in the stack: at any progress
+   * when every keyframe of it replaces and none at 0 or 1 is implied (an implied one is the value underneath); at
+   * `held`, the progress a finished, filling animation holds, when it is 1 and the keyframe at 1 replaces, as in the
+   * common `el.animate({ transform }, { fill: 'forwards' })`, whose keyframe at 0 is implied.
    */
-  hides(property: string): boolean {
+  hides(property: string, held: number | null): boolean {
     const frames = this.frames.filter((f) => f.values.has(property));
-    if (frames.length === 0 || frames[0]!.computedOffset !== 0 || frames[frames.length - 1]!.computedOffset !== 1) return false;
-    return frames.every((f) => (f.composite === 'auto' ? this.composite : f.composite) === 'replace');
+    if (frames.length === 0) return false;
+    const replaces = (f: Keyframe): boolean => (f.composite === 'auto' ? this.composite : f.composite) === 'replace';
+    if (frames[0]!.computedOffset === 0 && frames[frames.length - 1]!.computedOffset === 1 && frames.every(replaces)) return true;
+    if (held !== 1 || this.iterationComposite !== 'replace') return false;
+    // At progress 1 the value is the keyframe at 1, unless the easing into it does not end at 1 (a `linear()` that
+    // stops short), when the value is part of the one before: the value underneath, if that one is implied.
+    const last = frames[frames.length - 1]!;
+    const before = frames[frames.length - 2];
+    return last.computedOffset === 1 && replaces(last) && (before === undefined || before.easingFn(1) === 1);
   }
 
   /**
@@ -432,6 +441,7 @@ const changed = (): void => {
 };
 function track(animation: AnimationShim): void {
   dropped.delete(animation);
+  animation.spentSince = null;
   if (!all.has(animation)) {
     all.add(animation);
     changed();
@@ -496,6 +506,11 @@ export class AnimationShim {
   private persisted = false;
   /** The clock's time when the animation was removed as replaced; it is removed from then on (`removed`). */
   private removedAt: number | null = null;
+  /**
+   * @internal The earliest time `tickAnimations` found the animation spent since a script last used it: dropped again
+   * after the clock came back (a motion-blur sub-frame before the frame), it keeps this time, not the later tick's.
+   */
+  spentSince: number | null = null;
   private readonly listeners = new Map<string, Set<Listener>>();
 
   constructor(effect: AnimationEffectShim | null = null, timeline: AnimationTimelineShim | null = documentTimeline) {
@@ -906,6 +921,10 @@ export class AnimationShim {
   replaceable(): boolean {
     return !this.removed && this.playState === 'finished' && this.timelineValue instanceof DocumentTimelineShim && this.host() !== null && this.inEffect();
   }
+  /** @internal The time the animation was removed as replaced, or null. */
+  get removedTime(): number | null {
+    return this.removedAt;
+  }
   /** Whether the animation was removed as replaced at or before the clock's time. */
   private get removed(): boolean {
     return this.removedAt !== null && clock() >= this.removedAt;
@@ -935,7 +954,8 @@ export class AnimationShim {
  * animations above it on the same element give every property it animates. A page that animates with `fill: 'forwards'`
  * on every update would otherwise stack them without end. Narrower than the specification in one way, so that what is
  * drawn does not change: an animation above counts for a property only when its value does not depend on what is under
- * it (`KeyframeEffectShim.hides`); an additive one, or one with an implied keyframe, leaves the stack under it alone.
+ * it (`KeyframeEffectShim.hides`); an additive one, or one whose held value is an implied keyframe, leaves the stack
+ * under it alone.
  */
 function removeReplaced(): void {
   for (const list of animationsByHost().values()) {
@@ -949,7 +969,10 @@ function removeReplaced(): void {
       let replaced = animation.replaceState === 'active';
       for (const property of properties) if (!hidden.has(property)) replaced = false;
       if (replaced) animation.remove();
-      else for (const property of properties) if (effect.hides(property)) hidden.add(property);
+      else {
+        const held = effect.computed(animation.currentTime, animation.playbackRate).progress;
+        for (const property of properties) if (effect.hides(property, held)) hidden.add(property);
+      }
     }
   }
 }
@@ -975,8 +998,10 @@ export function tickAnimations(): void {
       all.delete(animation);
       changed();
       if (animation.playState !== 'idle') {
-        dropped.set(animation, clock());
-        latestDrop = Math.max(latestDrop, clock());
+        const at = Math.min(clock(), animation.spentSince ?? Infinity, animation.removedTime ?? Infinity);
+        animation.spentSince = at;
+        dropped.set(animation, at);
+        latestDrop = Math.max(latestDrop, at);
       }
     }
   }
@@ -989,7 +1014,10 @@ function restoreDropped(): void {
   latestDrop = -Infinity;
   for (const [animation, at] of dropped) {
     if (at > now) {
-      track(animation);
+      // Not `track`, which is a script's use and forgets `spentSince`.
+      dropped.delete(animation);
+      all.add(animation);
+      changed();
       touch(animation.host());
     } else latestDrop = Math.max(latestDrop, at);
   }

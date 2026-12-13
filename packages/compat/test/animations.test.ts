@@ -402,6 +402,32 @@ describe('finished animations that no longer show', () => {
       });
     }
 
+    it('keeps dropped what motion-blur sub-frames centred on each frame reach back past, and draws them as a fresh render', () => {
+      /** The frame at `k` (40 ms apart), then its sub-frames as motionTimes gives them for 4 samples and a shutter of 2 frames. */
+      const blurred = (host: HostElement, k: number) => {
+        frame(k * 40);
+        const samples: string[] = [];
+        for (let i = 0; i < 4; i++) {
+          now = k * 40 + 2 * 40 * ((i + 0.5) / 4 - 0.5);
+          animationClockMoved();
+          samples.push(drawn(host));
+        }
+        return { samples, tracked: trackedAnimations() };
+      };
+      const run = scene();
+      frame(0);
+      const seen = Array.from({ length: 13 }, (_, k) => blurred(run.host, k));
+      // From the frame after the last drop (300 ms, frame 8 at 320 ms), the dropped set stays dropped.
+      for (const k of [9, 10, 11, 12]) expect(seen[k]!.tracked).toBe(1);
+      expect(run.removes.length).toBe(1);
+      for (const k of [1, 2, 3, 5, 8, 9, 12]) {
+        resetAnimations();
+        const fresh = scene();
+        frame(0);
+        expect(seen[k]!.samples).toEqual(blurred(fresh.host, k).samples);
+      }
+    });
+
     it('tracks again what was dropped for an earlier sub-frame, and tells of a removal once', () => {
       const { host, held, removes } = scene();
       frame(0);
@@ -420,5 +446,25 @@ describe('finished animations that no longer show', () => {
       expect(trackedAnimations()).toBe(1);
       expect(removes).toEqual([400]);
     });
+  });
+
+  it('removes a forwards-filling animation under one that holds its own keyframe at 1 (a to-only keyframe)', () => {
+    const { host, el } = element();
+    const made: AnimationShim[] = [];
+    for (let i = 0; i < 20; i++) {
+      made.push(el.animate({ transform: `translateX(${i}px)` }, { duration: 50, fill: 'forwards' }) as AnimationShim);
+      now = i * 100 + 100;
+      tickAnimations();
+      expect(valueOf(host, 'transform')).toBe(`translateX(${i}px)`);
+    }
+    expect(made.slice(0, 19).every((a) => a.replaceState === 'removed')).toBe(true);
+    expect(trackedAnimations()).toBe(1);
+    // One that ends on its implied keyframe (reversed: the value underneath) hides nothing.
+    const back = el.animate({ transform: 'translateX(99px)' }, { duration: 50, fill: 'forwards', direction: 'reverse' }) as AnimationShim;
+    now += 100;
+    tickAnimations();
+    expect(made[19]!.replaceState).toBe('active');
+    expect(back.replaceState).toBe('active');
+    expect(valueOf(host, 'transform')).toBe('translateX(19px)');
   });
 });
