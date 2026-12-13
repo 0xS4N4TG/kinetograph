@@ -1142,9 +1142,13 @@ impl Renderer {
                 "a video is already being written: finish or abort it first",
             ));
         }
+        // The renderer may have drawn before (a still, a render): the video's first frame is not taken from that,
+        // which the new encoder never saw.
+        self.shared.lock().forget_frame();
         match Writer::open(Path::new(&output), width, height, options.fps, &settings) {
             Ok(writer) => Ok(VideoWriter {
                 shared: self.shared.clone(),
+                open: true,
                 writer: Arc::new(Mutex::new(Some(writer))),
                 pusher: None,
                 failed: Arc::new(Mutex::new(None)),
@@ -1167,6 +1171,8 @@ impl Renderer {
 #[napi]
 pub struct VideoWriter {
     shared: Arc<Shared>,
+    /// Until the video is finished, aborted or failed.
+    open: bool,
     writer: Arc<Mutex<Option<Writer>>>,
     /// The queue of the thread that draws the frames (started by the first `pushFrame`), and what the first
     /// frame that failed said.
@@ -1267,6 +1273,11 @@ impl VideoWriter {
         // Frames still queued fail on finding no writer.
         self.pusher = None;
         *self.writer.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if std::mem::replace(&mut self.open, false) {
+            // The last frame pushed may have been started and never read back (an abort, a failure): no later frame
+            // is taken from it. Once, so that a writer dropped long after it closed forgets nothing of a later render.
+            self.shared.lock().forget_frame();
+        }
         self.shared.video_open.store(false, Ordering::SeqCst);
     }
 }

@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- A `Renderer` that is kept can `still()` then `render()`, render twice, or draw after a failed or aborted video; these failed with "a frame was repeated before any frame was sent" or "a repeated frame's pixels are gone".
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

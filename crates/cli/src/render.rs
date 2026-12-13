@@ -214,13 +214,20 @@ pub fn render_scene(
         check_audio(audio, &plan.resolved)?;
     }
     renderer.set_scene(scene)?;
-    drive(
+    // The renderer may have drawn before (a still, another render): the first
+    // frame here is not taken from that, which the new encoder never saw.
+    renderer.forget_frame();
+    let summary = drive(
         renderer,
         &plan,
         request.output,
         request.audio.as_ref(),
         progress,
-    )
+    );
+    // A render that failed leaves a frame started and never read back, which
+    // no later frame can be taken from.
+    renderer.forget_frame();
+    summary
 }
 
 fn drive(
