@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- Two WebGL layers of the same size in one frame each keep their own picture: passes that read the shared drawing buffer are submitted before the next layer's pixels overwrite it.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

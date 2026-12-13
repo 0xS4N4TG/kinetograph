@@ -615,6 +615,24 @@ fn the_drawing_buffer_sees_a_texture_as_it_was_when_it_drew() {
 }
 
 #[test]
+fn two_layers_of_one_size_each_keep_their_own_picture() {
+    // Both layers draw into the one drawing buffer of their size: the first is placed on the canvas before the
+    // second's pixels are written over it.
+    let filled = |color: [f64; 4]| layer(FILL, "", &draw(&fill(color)));
+    let red = filled([1.0, 0.0, 0.0, 1.0]);
+    let blue = filled([0.0, 0.0, 1.0, 1.0])
+        .replacen(r#""id": "g""#, r#""id": "h", "transform": {"x": 16}"#, 1);
+    let json = format!(
+        r##"{{"blendSpace": "linear", "width": 32, "height": 16, "fps": 30, "durationInFrames": 1, "background": "#000000",
+            "layers": [{red}, {blue}]}}"##
+    );
+    let scene = Scene::from_json(&json, Path::new(env!("CARGO_MANIFEST_DIR")).join("tests")).unwrap();
+    let frame = render_still(scene, 0).unwrap();
+    near(px(&frame, 8, 8), [255, 0, 0, 255], 3);
+    near(px(&frame, 24, 8), [0, 0, 255, 255], 3);
+}
+
+#[test]
 fn a_clear_of_the_drawing_buffer_keeps_what_the_textures_were_given() {
     let frame = render(&layer_of(
         &[("f", FILL), ("s", SHOW)],
