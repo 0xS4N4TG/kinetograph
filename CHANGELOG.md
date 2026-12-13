@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- A scene field the engine cannot read names its layer and effect: ``layer "$0": grain: missing field `seed` ``, not only a position in the serialised scene (#199).
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
