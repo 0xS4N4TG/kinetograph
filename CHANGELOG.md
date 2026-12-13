@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- Rive files with pictures render whatever the working directory: the pictures go under the home folder by an absolute path, not a relative `.cache` in the project; with no home folder the frame fails with a clear error.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
