@@ -32,6 +32,13 @@ export function setWorkerHold(next: (() => () => void) | null): void {
   hold = next;
 }
 
+let realmSetup: ((realm: object) => void) | null = null;
+
+/** Called with the global of each worker's `vm` context before its script runs: core pins its default locale. */
+export function setWorkerRealm(setup: ((realm: object) => void) | null): void {
+  realmSetup = setup;
+}
+
 function enqueue(task: Task): void {
   queue.push(task);
   if (pumping) return;
@@ -569,6 +576,7 @@ export class WorkerShim extends Target {
     for (const key of ['addEventListener', 'removeEventListener', 'dispatchEvent'] as const) define(key, scope[key].bind(scope));
     forward(scope);
     const context = createContext(scope);
+    realmSetup?.(runInContext('globalThis', context) as object);
     // What a script sees as `self` is the context's global, which stands for the scope: `self instanceof WorkerGlobalScope`.
     (runInContext('(proto) => Object.setPrototypeOf(globalThis, proto)', context) as (proto: object) => void)(Object.getPrototypeOf(scope) as object);
     return scope;

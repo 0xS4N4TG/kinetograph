@@ -14,6 +14,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { machineEnv } from '@kinetographdev/core/pinned-locale';
 import type { PanelRoute } from './routes.js';
 
 /** The largest file the panel takes. */
@@ -149,7 +150,7 @@ export function findFfmpeg(): string {
 
 function run(program: string, args: string[]): Promise<{ ok: boolean; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(program, args, { timeout: 120_000, maxBuffer: 4 * 1024 * 1024 }, (error, _stdout, stderr) => {
+    execFile(program, args, { timeout: 120_000, maxBuffer: 4 * 1024 * 1024, env: machineEnv() }, (error, _stdout, stderr) => {
       resolve({ ok: error === null, stderr: String(stderr) });
     });
   });

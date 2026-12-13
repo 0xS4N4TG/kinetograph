@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { transformSync } from 'esbuild';
 import { afterEach, describe, expect, it } from 'vitest';
 import { installDeterminism, resetVirtualClock, setVirtualFrame, uninstallDeterminism } from '../src/determinism.js';
+import { machineEnv } from '../src/pinned-locale.js';
 
 afterEach(() => uninstallDeterminism());
 
@@ -17,6 +18,8 @@ const PROBE = `({
   list: [1234.5, 2].toLocaleString(),
   format: new Intl.NumberFormat().format(1234.5),
   called: Intl.NumberFormat().format(1234.5),
+  empty: new Intl.NumberFormat([]).format(1234.5),
+  emptyCall: (1234.5).toLocaleString([]),
   lower: 'I'.toLocaleLowerCase(),
   named: (1234.5).toLocaleString('de-DE'),
   zoned: new Date(Date.UTC(2026, 0, 1)).toLocaleTimeString('en-US', { timeZone: 'America/New_York' }),
@@ -31,6 +34,8 @@ const EXPECTED = {
   list: '1,234.5,2',
   format: '1,234.5',
   called: '1,234.5',
+  empty: '1,234.5',
+  emptyCall: '1,234.5',
   lower: 'i',
   // A locale or a zone the page names is still honoured.
   named: '1.234,5',
@@ -50,16 +55,34 @@ describe('the time zone and locale of page code', () => {
     expect(new Intl.NumberFormat() instanceof Intl.NumberFormat).toBe(true);
   });
 
-  it('are the same on the main thread and in a worker thread of a Turkish machine in New York', () => {
+  it('give the machine its own TZ back on uninstall, and children the machine\'s TZ meanwhile', () => {
+    process.env.TZ = 'America/New_York';
+    installDeterminism();
+    expect(process.env.TZ).toBe('UTC');
+    expect(machineEnv().TZ).toBe('America/New_York');
+    uninstallDeterminism();
+    expect(process.env.TZ).toBe('America/New_York');
+    delete process.env.TZ;
+    installDeterminism();
+    expect(process.env.TZ).toBe('UTC');
+    expect('TZ' in machineEnv()).toBe(false);
+    uninstallDeterminism();
+    expect('TZ' in process.env).toBe(false);
+  });
+
+  it('are the same on the main thread, in a worker thread and in a page worker of a Turkish machine in New York', () => {
     const pinned = transformSync(readFileSync(new URL('../src/pinned-locale.ts', import.meta.url), 'utf8'), { loader: 'ts', format: 'esm' }).code;
     const script = `
+      import { createContext, runInContext } from 'node:vm';
       import { Worker, isMainThread, parentPort } from 'node:worker_threads';
       ${pinned}
       const probe = () => { installPinnedLocale(); return ${PROBE}; };
+      // A page's Web Worker runs in a vm context, with its own Intl and Date.
+      const page = () => { const context = createContext({}); pinLocaleIn(runInContext('globalThis', context)); return runInContext(${JSON.stringify(PROBE)}, context); };
       if (isMainThread) {
         pinTimeZone();
         const worker = new Worker(new URL(import.meta.url));
-        worker.on('message', (fromWorker) => { console.log(JSON.stringify({ main: probe(), worker: fromWorker })); void worker.terminate(); });
+        worker.on('message', (fromWorker) => { console.log(JSON.stringify({ main: probe(), worker: fromWorker, page: page() })); void worker.terminate(); });
       } else parentPort.postMessage(probe());
     `;
     const url = `data:text/javascript;base64,${Buffer.from(script).toString('base64')}`;
@@ -67,6 +90,6 @@ describe('the time zone and locale of page code', () => {
       env: { ...process.env, TZ: 'America/New_York', LC_ALL: 'tr_TR.UTF-8', LANG: 'tr_TR.UTF-8' },
       encoding: 'utf8',
     });
-    expect(JSON.parse(out)).toEqual({ main: EXPECTED, worker: EXPECTED });
+    expect(JSON.parse(out)).toEqual({ main: EXPECTED, worker: EXPECTED, page: EXPECTED });
   });
 });

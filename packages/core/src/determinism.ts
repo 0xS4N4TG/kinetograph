@@ -15,10 +15,10 @@
 // real timer functions are kept here for the shim's own use: the delayRender
 // timeout needs real time to fail, and nothing else may.
 
-import { animationClockMoved, animationsPending, dispatchPageInput, duringAnimationFrames, mediaPending, pageInputDue, resetAnimations, resetMedia, setAnimationClock, setDawnClock, setMediaClock, tickAnimations, tickMedia } from '@kinetographdev/compat/shim';
+import { animationClockMoved, animationsPending, dispatchPageInput, duringAnimationFrames, mediaPending, pageInputDue, resetAnimations, resetMedia, setAnimationClock, setDawnClock, setMediaClock, setWorkerRealm, tickAnimations, tickMedia } from '@kinetographdev/compat/shim';
 import { setGsapTime } from './gsap-clock.js';
 import { replayPageAudio, resetPageAudio } from './page-audio.js';
-import { installPinnedLocale, pinTimeZone, uninstallPinnedLocale } from './pinned-locale.js';
+import { installPinnedLocale, pinLocaleIn, pinTimeZone, uninstallPinnedLocale, unpinTimeZone } from './pinned-locale.js';
 
 /**
  * The real functions, captured when this module is first evaluated (before `installDeterminism`). Bound to the global
@@ -406,6 +406,7 @@ export function installDeterminism(): void {
   // The time zone before the first date is made, then the default locale (`pinned-locale.ts`).
   pinTimeZone();
   installPinnedLocale();
+  setWorkerRealm(pinLocaleIn);
   g.Date = VirtualDate;
   Math.random = virtualRandom;
   if (globalThis.performance) globalThis.performance.now = () => virtualMs;
@@ -433,6 +434,8 @@ export function uninstallDeterminism(): void {
   const g = globalThis as Record<string, unknown>;
   g.Date = RealDate;
   uninstallPinnedLocale();
+  setWorkerRealm(null);
+  unpinTimeZone();
   Math.random = realMathRandom;
   // `now` was an own property of the instance; dropping it exposes the prototype's real one again.
   if (globalThis.performance) delete (globalThis.performance as { now?: unknown }).now;

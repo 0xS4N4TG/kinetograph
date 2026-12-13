@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { machineEnv } from '@kinetographdev/core/pinned-locale';
 
 /** The command that opens `url` in the default browser on `platform`. */
 export function openerCommand(platform: NodeJS.Platform, url: string): { command: string; args: string[] } {
@@ -11,7 +12,7 @@ export function openerCommand(platform: NodeJS.Platform, url: string): { command
 export function openBrowser(url: string, platform: NodeJS.Platform = process.platform): void {
   const { command, args } = openerCommand(platform, url);
   try {
-    const child = spawn(command, args, { stdio: 'ignore', detached: true });
+    const child = spawn(command, args, { stdio: 'ignore', detached: true, env: machineEnv() });
     child.on('error', () => undefined);
     child.unref();
   } catch {

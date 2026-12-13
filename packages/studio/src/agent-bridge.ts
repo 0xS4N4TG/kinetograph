@@ -5,6 +5,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { relative } from 'node:path';
 import { Readable, Writable } from 'node:stream';
+import { machineEnv } from '@kinetographdev/core/pinned-locale';
 import { client, methods, ndJsonStream, PROTOCOL_VERSION } from '@agentclientprotocol/sdk';
 import type { ContentBlock, RequestPermissionRequest, RequestPermissionResponse, SessionUpdate, ToolCallUpdate } from '@agentclientprotocol/sdk';
 import { readTextFile, writeTextFile } from './agent-fs.js';
@@ -243,7 +244,7 @@ export class AgentBridge {
     const command = this.command;
     if (!command) throw new Plain('No coding agent is chosen. Pick one in the list above, or start the studio with --agent "<command>".');
     this.setStatus('starting');
-    const child = spawn(command, { cwd: this.options.cwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'], detached: true, env: process.env });
+    const child = spawn(command, { cwd: this.options.cwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'], detached: true, env: machineEnv() });
     const stderr = { text: '' };
     child.stderr!.on('data', (chunk: Buffer) => {
       stderr.text = (stderr.text + chunk.toString('utf8')).slice(-STDERR_KEEP);
