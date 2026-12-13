@@ -535,7 +535,7 @@ fn encoder_args(settings: &Resolved, width: u32, height: u32, fps: f64) -> Vec<S
             }
             push("-preset", settings.x264_preset.into());
             if settings.encoder == "libx265" {
-                push("-x265-params", "log-level=error".into());
+                push("-x265-params", encode::X265_PARAMS.into());
             }
         }
         "libvpx-vp9" => {
@@ -581,6 +581,10 @@ fn encoder_args(settings: &Resolved, width: u32, height: u32, fps: f64) -> Vec<S
             Quality::Bitrate(bits) => push("-b:v", bits.to_string()),
             _ => push("-b:v", encode::bit_rate(width, height, fps).to_string()),
         },
+    }
+    // ffmpeg's own `-threads` is `auto`, the machine's cores, and the bitstream of x264, x265 and VP9 follows the count.
+    if let Some(threads) = encode::threads_for(&settings.encoder) {
+        push("-threads", threads.into());
     }
     if settings.codec == encode::Codec::H265 {
         // QuickTime and Safari play HEVC in MP4/MOV only when it is tagged hvc1.
@@ -909,6 +913,24 @@ mod tests {
         encoder.finish().unwrap()
     }
 
+    /// x264 writes its settings into the stream: the thread count there is the fixed one, not one worked out from the
+    /// machine's cores (which is 1 for a picture this small, and 1.5 times the cores for a large one).
+    #[test]
+    fn an_external_x264_encodes_with_the_fixed_thread_count() {
+        if !has_encoder("libx264") {
+            eprintln!("skipped: no ffmpeg program with libx264 (set KINETOGRAPH_FFMPEG)");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("kinetograph-x264-threads-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.mp4");
+        encode_with_external(&file, "yuv444p", 5);
+        let bytes = std::fs::read(&file).unwrap();
+        let said = b" threads=16 ";
+        assert!(bytes.windows(said.len()).any(|w| w == said), "the stream does not say threads=16");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn an_external_ffmpeg_encodes_h264_deterministically() {
         if !has_encoder("libx264") {
@@ -989,7 +1011,7 @@ mod tests {
         assert_eq!(
             line("libx264", Pix::Yuv420p, Quality::Crf(18.0), None),
             format!(
-                "{INPUT_8} -vf {} -c:v libx264 -crf 18 -preset medium -pix_fmt yuv420p {TAGS}",
+                "{INPUT_8} -vf {} -c:v libx264 -crf 18 -preset medium -threads 16 -pix_fmt yuv420p {TAGS}",
                 SET.trim_end_matches(',')
             )
         );
@@ -1139,6 +1161,21 @@ mod tests {
         assert!(text("libx264", "veryfast").contains(" -crf 18 -preset veryfast"));
         assert!(text("libx265", "superfast").contains(" -preset superfast "));
         assert!(line("libx264", Pix::Yuv420p, Quality::Default, None).contains(" -preset medium"));
+    }
+
+    /// The thread count is fixed, so the bitstream does not follow the machine's cores: ffmpeg's own is `auto`.
+    #[test]
+    fn software_encoders_get_a_fixed_thread_count() {
+        let args = |encoder: &str| line(encoder, Pix::Yuv420p, Quality::Default, None);
+        assert!(args("libx264").contains(" -preset medium -threads 16 "), "{}", args("libx264"));
+        assert!(
+            args("libx265").contains(" -x265-params log-level=error:pools=16 -threads 4 "),
+            "{}",
+            args("libx265")
+        );
+        assert!(args("libvpx-vp9").contains(" -row-mt 1 -threads 4 "), "{}", args("libvpx-vp9"));
+        // A hardware encoder has no thread count to fix.
+        assert!(!line("h264_vaapi", Pix::Yuv420p, Quality::Default, Some(NODE)).contains("-threads"));
     }
 
     #[test]

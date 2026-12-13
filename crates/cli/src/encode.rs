@@ -1133,14 +1133,28 @@ pub struct VideoEncoder {
 ///   4, 8 and auto (which are identical), so "auto" could differ between a 1-core and a many-core machine, and a count that
 ///   is always 4 is the same everywhere (with row-mt, 4 threads work on rows of the tiles).
 /// - `libopenh264` is left at 1: its slice count follows the thread count, so the pixels would follow the core count.
-/// x264, x265 and VideoToolbox pick their own count.
-fn threads_for(encoder: &str) -> Option<&'static str> {
+/// - `libx264`: 16, a fixed count. Its own count is 1.5 times the cores, and the frame threads limit the motion search
+///   and set the lookahead threads. Measured on a 1280x720 clip (ffmpeg 9.1): the decoded frames at 1, 2 to 4, 6, 8, 12
+///   and 16 threads all differ, and the bitstream names the count; two encodes at one count are the same bytes. 16 is
+///   what a 10-core machine picked (15) rounded up, and was as fast there.
+/// - `libx265`: 4 frame threads, with a pool of 16 (`X265_PARAMS`). Its own count is 1 frame thread under 4 cores and
+///   more above, and the pool is one thread a core. Measured on the same clip: the decoded frames at 1 frame thread
+///   differ from those at 2 to 16 (which are identical), and at `medium` a pool of 1 or 3 differs from a pool of 4 to 32.
+///
+/// VideoToolbox picks its own count. The external ffmpeg gets the same count as `-threads` (`external::encoder_args`):
+/// its own default is `auto`, the machine's cores.
+pub(crate) fn threads_for(encoder: &str) -> Option<&'static str> {
     match encoder {
         "prores_ks" => Some("0"),
         "libvpx-vp9" => Some("4"),
+        DEFAULT_ENCODER => Some("16"),
+        "libx265" => Some("4"),
         _ => None,
     }
 }
+
+/// libx265's `x265-params`: quiet, and a worker pool of a fixed size, not one thread a core (`threads_for`).
+pub(crate) const X265_PARAMS: &str = "log-level=error:pools=16";
 
 /// Sets the options of the encoder `settings.encoder` for `quality` etc. `video` is the not yet opened context.
 fn encoder_options(
@@ -1177,7 +1191,7 @@ fn encoder_options(
                 Quality::Default => options.set("crf", "28"),
             }
             options.set("preset", settings.x264_preset);
-            options.set("x265-params", "log-level=error");
+            options.set("x265-params", X265_PARAMS);
         }
         "libvpx-vp9" => {
             match settings.quality {
