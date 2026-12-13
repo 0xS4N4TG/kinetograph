@@ -4,21 +4,22 @@
 // `trimAfter` cut the sequence, `loop` wraps it, and past its end it holds its last picture. A file that is not there is
 // reported for the frame (and is an error under `--strict`), never stood in for by another.
 
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import type { ReactNode } from 'react';
 import { getDomEnvironment } from '@kinetographdev/compat/dom';
 import { Img, type ImgProps } from './fill.js';
 import { useCurrentFrame } from './timeline.js';
 import { reportUnsupported } from './unsupported.js';
+import { warnOnce } from './warn.js';
 
 export interface ImageSequenceProps extends Omit<ImgProps, 'src'> {
   /**
    * The files, with the frame number in the file name as a run of `#` (`shot_####.png`: zero-padded to four digits) or
-   * as `%04d` / `%d`. A path relative to the project, or `staticFile('shots/shot_####.png')`.
+   * as `%04d` / `%d`. A path relative to the project, or `staticFile('shots/shot_####.png')`; not a URL.
    */
   src: string;
-  /** The number of the sequence's first file (default 0). */
+  /** The number of the sequence's first file (default 1, as Blender, Houdini and Cinema 4D number them). */
   startNumber?: number;
   /** Pictures to skip at the start, as `<Video trimBefore>`. */
   trimBefore?: number;
@@ -82,33 +83,63 @@ function onDisk(file: string): string {
   return isAbsolute(file) ? file : resolve(getDomEnvironment().baseDir, file);
 }
 
-// Pictures in each sequence's folder, by folder and pattern. The files do not change while a project renders.
-const counts = new Map<string, number>();
+/** The numbers of a sequence's files: the first and the last (-1 when it has none). */
+interface Numbers {
+  first: number;
+  last: number;
+}
 
-/** The sequence's last file's number - `startNumber` + 1 (0 when it has none). */
-function countOf(src: string, startNumber: number): number {
+// The numbers of each sequence's files, by folder and pattern, with the folder's modification time when they were read:
+// a file written or removed since (a render still running while Studio is open) changes it, and the folder is read again.
+const counts = new Map<string, { mtimeMs: number; numbers: Numbers }>();
+
+/** The first and last numbers of the files of `src` on disk. */
+function numbersOf(src: string): Numbers {
   const { before, after, pad } = parseSequencePattern(src);
   const nameAt = Math.max(before.lastIndexOf('/'), before.lastIndexOf('\\')) + 1;
   const folder = onDisk(before.slice(0, nameAt) || '.');
   const key = `${folder}\0${before.slice(nameAt)}\0${after}\0${pad}`;
-  let last = counts.get(key);
-  if (last === undefined) {
-    const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const name = new RegExp(`^${escape(before.slice(nameAt))}(\\d{${Math.max(pad, 1)},})${escape(after)}$`);
-    last = -1;
-    let entries: string[] = [];
-    try {
-      entries = readdirSync(folder);
-    } catch {
-      // No folder: no pictures, and the first frame is reported as missing.
-    }
-    for (const entry of entries) {
-      const match = name.exec(entry);
-      if (match) last = Math.max(last, Number(match[1]));
-    }
-    counts.set(key, last);
+  let mtimeMs = -1;
+  try {
+    mtimeMs = statSync(folder).mtimeMs;
+  } catch {
+    // No folder: no pictures, and the first frame is reported as missing.
   }
-  return Math.max(last - startNumber + 1, 0);
+  const known = counts.get(key);
+  if (known !== undefined && known.mtimeMs === mtimeMs) return known.numbers;
+  const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = new RegExp(`^${escape(before.slice(nameAt))}(\\d{${Math.max(pad, 1)},})${escape(after)}$`);
+  const numbers = { first: -1, last: -1 };
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(folder);
+  } catch {
+    // As above.
+  }
+  for (const entry of entries) {
+    const match = name.exec(entry);
+    if (match === null) continue;
+    const n = Number(match[1]);
+    numbers.last = Math.max(numbers.last, n);
+    numbers.first = numbers.first === -1 ? n : Math.min(numbers.first, n);
+  }
+  counts.set(key, { mtimeMs, numbers });
+  return numbers;
+}
+
+/** The sequence's last file's number - `startNumber` + 1 (0 when it has none). */
+function countOf(src: string, startNumber: number): number {
+  return Math.max(numbersOf(src).last - startNumber + 1, 0);
+}
+
+/** Says once when the folder has the sequence's files but none numbered `startNumber`, the usual cause of a blank one. */
+function checkStart(src: string, startNumber: number): void {
+  const { first, last } = numbersOf(src);
+  if (first === -1 || existsSync(onDisk(sequenceFile(src, startNumber)))) return;
+  warnOnce(
+    `ImageSequence:${src}:${startNumber}`,
+    `<ImageSequence> ${src}: no file is numbered ${startNumber} (startNumber), but files ${first} to ${last} are there; set startNumber={${first}}.`,
+  );
 }
 
 /** Forgets the folders read (for tests). */
@@ -120,9 +151,12 @@ export function resetImageSequenceCounts(): void {
  * A numbered image sequence, one file per frame, drawn as `<Img>` draws one image. The frame is the one within the
  * enclosing Sequence, so a `<Sequence from>` around it starts it there.
  */
-export function ImageSequence({ src, startNumber = 0, trimBefore, trimAfter, loop = false, ...img }: ImageSequenceProps): ReactNode {
+export function ImageSequence({ src, startNumber = 1, trimBefore, trimAfter, loop = false, ...img }: ImageSequenceProps): ReactNode {
   const frame = useCurrentFrame();
   if (typeof src !== 'string' || src === '') throw new Error(`<ImageSequence> needs a src, got ${JSON.stringify(src)}`);
+  if (/^https?:\/\//i.test(src)) {
+    throw new Error(`<ImageSequence> reads its files from disk, not a URL: download the sequence into the project and use staticFile(), got ${JSON.stringify(src)}`);
+  }
   parseSequencePattern(src);
   if (!(Number.isInteger(startNumber) && startNumber >= 0)) {
     throw new Error(`<ImageSequence> startNumber must be a whole number of 0 or more, got ${String(startNumber)}`);
@@ -143,6 +177,7 @@ export function ImageSequence({ src, startNumber = 0, trimBefore, trimAfter, loo
   });
   const file = sequenceFile(src, number);
   if (!existsSync(onDisk(file))) {
+    checkStart(src, startNumber);
     reportUnsupported('ImageSequence', 'src', file, 'cannot load a resource: the sequence has no file for this frame, so the frame is drawn without it');
     return null;
   }

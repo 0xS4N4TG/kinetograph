@@ -5,11 +5,16 @@ description: What changed in each Kinetograph release.
 
 Kinetograph is in beta, so APIs can still change between versions. The same list is in `CHANGELOG.md` at the root of the repo.
 
+## Unreleased
+
+### Added
+
+- `<ImageSequence>` draws a numbered image sequence (`shot_####.png`) one file per frame, with `startNumber` (default 1), `trimBefore`, `trimAfter` and `loop`; a missing frame is reported, and `--strict` fails it (#181).
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
 
-- `<ImageSequence>` draws a numbered image sequence (`shot_####.png`) one file per frame, with `startNumber`, `trimBefore`, `trimAfter` and `loop`; a missing frame is reported, and `--strict` fails it (#181).
 - `render --sequence` writes one PNG or JPEG per frame (`--image-format png|jpeg`), and honours `--range` and `--scale` (#103).
 - `still`, `strip` and `onion` take `--scale`, as `render` does (#108).
 - Video with transparency: ProRes 4444 (`.mov`) and VP9 (`.webm`) keep alpha. Codecs that cannot carry it (H.264, H.265, GIF, hardware encoders) are refused when alpha is asked for (#102).

@@ -705,8 +705,8 @@ Mapping onto the engine:
 - `Img` is `<Image>` with `style.width`, `style.height`, `style.objectFit` mapped to `width`, `height`, `fit`; with any
   other style key, a percentage size, an `objectFit` the image layer lacks, or a `className` it is an `img`.
 - `ImageSequence` shows one file of a numbered sequence per frame, as `Img`: `src` has the number as a `#` run
-  (`staticFile('shots/B03.1_####.png')`, zero-padded to the run's length) or `%04d`/`%d`; `startNumber` (default 0) is
-  the first file's. The frame is the enclosing Sequence's; `trimBefore`, `trimAfter` and `loop` are `<Video>`'s, and
+  (`staticFile('shots/B03.1_####.png')`, zero-padded to the run's length) or `%04d`/`%d`, on disk (not a URL); `startNumber`
+  (default 1) is the first file's. The frame is the enclosing Sequence's; `trimBefore`, `trimAfter` and `loop` are `<Video>`'s, and
   past the end it holds the last file. A frame whose file is missing draws nothing and is reported
   (`ImageSequence { src }`); `--strict` fails it.
 - `staticFile(name)` is the absolute path of `name` in the public directory, `setPublicDir(dir)` (default

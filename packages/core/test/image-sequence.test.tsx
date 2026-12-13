@@ -2,17 +2,25 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LayerJson } from '@kinetographdev/scene';
 import { ImageSequence, parseSequencePattern, resetImageSequenceCounts, sequenceFile } from '../src/image-sequence.js';
 import { Sequence } from '../src/timeline.js';
 import { clearReportedUnsupported, reportedUnsupported } from '../src/unsupported.js';
+import { resetWarnings } from '../src/warn.js';
 import { renderAt } from './scene-harness.js';
 
 /** A folder holding `shot_0001.png` to `shot_<count>.png` (empty files: with a size given, the image is not read). */
 function shots(count: number, skip: number[] = []): string {
   const dir = mkdtempSync(join(tmpdir(), 'kg-image-sequence-'));
   for (let n = 1; n <= count; n++) if (!skip.includes(n)) writeFileSync(join(dir, `shot_${String(n).padStart(4, '0')}.png`), '');
+  return dir;
+}
+
+/** A folder holding `<name(n)>` for each `n` from `first` to `last`. */
+function numbered(first: number, last: number, name: (n: number) => string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'kg-image-sequence-'));
+  for (let n = first; n <= last; n++) writeFileSync(join(dir, name(n)), '');
   return dir;
 }
 
@@ -29,6 +37,7 @@ function shownAt(node: ReactNode, frame: number): string | null {
 beforeEach(() => {
   resetImageSequenceCounts();
   clearReportedUnsupported();
+  resetWarnings();
 });
 
 describe('the frame number in the file name', () => {
@@ -37,6 +46,7 @@ describe('the frame number in the file name', () => {
     expect(sequenceFile('a_%04d.png', 12)).toBe('a_0012.png');
     expect(sequenceFile('a_%d.png', 12)).toBe('a_12.png');
     expect(sequenceFile('a_##.png', 123)).toBe('a_123.png');
+    expect(sequenceFile('a_%03d.png', 1000)).toBe('a_1000.png');
     expect(sequenceFile('take #2/a_###.png', 5)).toBe('take #2/a_005.png');
     expect(() => parseSequencePattern('a.png')).toThrow(/one frame number/);
     expect(() => parseSequencePattern('a_##_##.png')).toThrow(/one frame number/);
@@ -50,6 +60,51 @@ describe('the frame number in the file name', () => {
 
 describe('<ImageSequence>', () => {
   const size = { width: 16, height: 9 };
+
+  it('starts at file 1 by default, as 3D tools number their renders', () => {
+    const dir = shots(10);
+    const node = <ImageSequence src={join(dir, 'shot_####.png')} {...size} />;
+    expect(shownAt(node, 0)).toBe('shot_0001.png');
+    expect(shownAt(node, 9)).toBe('shot_0010.png');
+    expect(shownAt(node, 20)).toBe('shot_0010.png');
+  });
+
+  it('counts numbers past the pad width, padded or not', () => {
+    const padded = numbered(998, 1002, (n) => `a_${String(n).padStart(3, '0')}.png`);
+    const node = <ImageSequence src={join(padded, 'a_%03d.png')} startNumber={998} {...size} />;
+    expect([0, 2, 4, 10].map((f) => shownAt(node, f))).toEqual(['a_998.png', 'a_1000.png', 'a_1002.png', 'a_1002.png']);
+    const bare = numbered(1, 12, (n) => `b_${n}.png`);
+    const plain = <ImageSequence src={join(bare, 'b_%d.png')} {...size} />;
+    expect([0, 8, 9, 11, 30].map((f) => shownAt(plain, f))).toEqual(['b_1.png', 'b_9.png', 'b_10.png', 'b_12.png', 'b_12.png']);
+  });
+
+  it('says once that no file is at startNumber when the folder starts elsewhere', () => {
+    const dir = numbered(1001, 1005, (n) => `shot_${n}.png`);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const node = <ImageSequence src={join(dir, 'shot_####.png')} {...size} />;
+      expect(shownAt(node, 0)).toBeNull();
+      expect(shownAt(node, 1)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]![0])).toContain('startNumber={1001}');
+      expect(shownAt(<ImageSequence src={join(dir, 'shot_####.png')} startNumber={1001} {...size} />, 0)).toBe('shot_1001.png');
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('sees files written after the folder was first read', () => {
+    const dir = shots(3);
+    const node = <ImageSequence src={join(dir, 'shot_####.png')} {...size} />;
+    expect(shownAt(node, 10)).toBe('shot_0003.png');
+    for (const n of [4, 5]) writeFileSync(join(dir, `shot_000${n}.png`), '');
+    expect(shownAt(node, 10)).toBe('shot_0005.png');
+  });
+
+  it('refuses a URL', () => {
+    expect(() => renderAt(<ImageSequence src="https://example.com/shots/a_####.png" />)).toThrow(/not a URL/);
+  });
 
   it('shows file startNumber + frame', () => {
     const dir = shots(10);
