@@ -786,9 +786,23 @@ struct Shared {
     /// A video is being written: the renderer is busy with its frames, which
     /// are collected one call late, so nothing else may draw until it ends.
     video_open: AtomicBool,
+    /// What the frames drawn since `takeLeftOut` left out or approximated, by frame number. A frame drawn again
+    /// replaces its entry, so this holds at most one per frame of the film.
+    left_out: Mutex<std::collections::BTreeMap<u32, kinetograph_core::LeftOut>>,
 }
 
 impl Shared {
+    /// Keeps what `gpu` says the frame it started last (`frame`) left out, for `takeLeftOut`.
+    fn note_left_out(&self, frame: u32, gpu: &kinetograph_core::Renderer) {
+        let left = gpu.left_out();
+        let mut kept = self.left_out.lock().unwrap_or_else(|e| e.into_inner());
+        if left.is_empty() {
+            kept.remove(&frame);
+        } else {
+            kept.insert(frame, left.clone());
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, kinetograph_core::Renderer> {
         self.gpu.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -802,6 +816,16 @@ impl Shared {
         }
         Ok(self.lock())
     }
+}
+
+/// What one frame's drawing left out or approximated (`Renderer.takeLeftOut`).
+#[napi(object)]
+pub struct FrameLeftOut {
+    pub frame: u32,
+    /// What was not drawn: "SVG picture (the file cannot be read)", "video layer (decode failed)", ...
+    pub unsupported: Vec<String>,
+    /// What was drawn another way than asked: "SVG picture text (left out: ...)", ...
+    pub approximated: Vec<String>,
 }
 
 /// One GPU setup, reused for every scene and frame given to it.
@@ -873,7 +897,9 @@ fn spawn_starter(shared: Arc<Shared>) -> std::sync::mpsc::Sender<StartJob> {
                             let timer = kinetograph_core::profile::start();
                             gpu.set_scene(scene).map_err(from_core)?;
                             kinetograph_core::profile::add_since("set_scene", timer);
-                            gpu.start_frame(frame).map_err(from_core)
+                            let pending = gpu.start_frame(frame).map_err(from_core)?;
+                            shared.note_left_out(frame, &gpu);
+                            Ok(pending)
                         })();
                         kinetograph_core::profile::forward(&caller);
                         let _ = done.send(started);
@@ -903,6 +929,7 @@ impl Renderer {
             shared: Arc::new(Shared {
                 gpu: Mutex::new(gpu),
                 video_open: AtomicBool::new(false),
+                left_out: Mutex::new(std::collections::BTreeMap::new()),
             }),
             layer_cache,
             started: std::collections::VecDeque::new(),
@@ -936,10 +963,9 @@ impl Renderer {
         let scene = parse_frame_scene(&scene_json, &resolve_base(base_dir))?;
         let mut gpu = self.shared.idle()?;
         gpu.set_scene(scene).map_err(from_core)?;
-        let png = gpu
-            .render_frame(frame)
-            .and_then(|f| f.encode_png())
-            .map_err(from_core)?;
+        let rendered = gpu.render_frame(frame).map_err(from_core)?;
+        self.shared.note_left_out(frame, &gpu);
+        let png = rendered.encode_png().map_err(from_core)?;
         Ok(Buffer::from(png))
     }
 
@@ -959,6 +985,7 @@ impl Renderer {
         let mut gpu = self.shared.idle()?;
         gpu.set_scene(scene).map_err(from_core)?;
         let rendered = gpu.render_frame(frame).map_err(from_core)?;
+        self.shared.note_left_out(frame, &gpu);
         preview::preview(&rendered.rgba, rendered.width, rendered.height, &options)
     }
 
@@ -975,6 +1002,7 @@ impl Renderer {
         let mut gpu = self.shared.idle()?;
         gpu.set_scene(scene).map_err(from_core)?;
         let rendered = gpu.render_frame(frame).map_err(from_core)?;
+        self.shared.note_left_out(frame, &gpu);
         Ok(RgbaFrame {
             width: rendered.width,
             height: rendered.height,
@@ -1052,6 +1080,22 @@ impl Renderer {
     #[napi]
     pub fn take_gpu_wait_ms(&mut self) -> f64 {
         std::mem::take(&mut self.gpu_wait_ms)
+    }
+
+    /// What the frames drawn since the last call left out or approximated, emptied: one entry for each frame
+    /// that did, by frame number, whichever call drew it (`still`, `preview`, `rgba`, `startFrame`, a video's
+    /// `pushFrame`). A frame's entry is there once the call that draws it has returned (`finishFrame` for
+    /// `startFrame`; `finish` for the last frames `pushFrame` queued). A frame's own, whatever was drawn before.
+    #[napi]
+    pub fn take_left_out(&self) -> Vec<FrameLeftOut> {
+        let kept = std::mem::take(&mut *self.shared.left_out.lock().unwrap_or_else(|e| e.into_inner()));
+        kept.into_iter()
+            .map(|(frame, left)| FrameLeftOut {
+                frame,
+                unsupported: left.unsupported.into_keys().collect(),
+                approximated: left.approximated.into_keys().collect(),
+            })
+            .collect()
     }
 
     /// Makes the next frame `startFrame` begins be drawn, whatever the frame
@@ -1222,7 +1266,10 @@ fn spawn_pusher(
                             let mut gpu = shared.lock();
                             writer
                                 .push_frame(&mut gpu, scene, frame)
-                                .map_err(from_render)
+                                .map_err(from_render)?;
+                            // The frame `push_frame` started last is this one.
+                            shared.note_left_out(frame, &gpu);
+                            Ok::<(), crate::error::Error>(())
                         })();
                         kinetograph_core::profile::forward(&caller);
                         if let Err(e) = pushed {

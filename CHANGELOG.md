@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- What the renderer leaves out or approximates (an SVG picture's text, a video that fails to decode, an `feImage` too large for its texture) reaches `--strict` and the compat report, frame by frame (`Renderer.takeLeftOut`).
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

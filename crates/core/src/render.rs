@@ -85,6 +85,20 @@ impl Frame {
     }
 }
 
+/// What drawing a frame left out (`unsupported`) or drew another way (`approximated`): what each was and how many
+/// times. A frame's own, whatever was drawn before it; a repeated frame has the frame's it repeats.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    pub unsupported: BTreeMap<String, u32>,
+    pub approximated: BTreeMap<String, u32>,
+}
+
+impl LeftOut {
+    pub fn is_empty(&self) -> bool {
+        self.unsupported.is_empty() && self.approximated.is_empty()
+    }
+}
+
 /// A frame the GPU is still drawing (`Renderer::start_frame`), or one that
 /// is the same as the frame drawn before it and is not drawn (`reuse.rs`).
 pub struct PendingFrame {
@@ -194,6 +208,8 @@ pub struct Renderer {
     pixels: Option<(u64, Vec<u8>)>,
     /// Frames that were repeats of the one before.
     repeats: u64,
+    /// What the last frame drawn left out (`left_out`).
+    left_out: LeftOut,
     /// Above 0 while the children of a fused group are drawn
     /// (`draw_fused_group`): what they wait to be blended stays together.
     group_depth: u32,
@@ -265,6 +281,7 @@ impl Renderer {
             repeat_of: None,
             pixels: None,
             repeats: 0,
+            left_out: LeftOut::default(),
             group_depth: 0,
             skia: None,
             skia_inner: None,
@@ -513,6 +530,12 @@ impl Renderer {
         self.repeats
     }
 
+    /// What the frame started last left out or approximated: read it after `start_frame` or `render_frame`, before
+    /// the next frame is started. A frame not drawn because it repeats the one before has that frame's.
+    pub fn left_out(&self) -> &LeftOut {
+        &self.left_out
+    }
+
     pub fn render_frame(&mut self, frame: u32) -> Result<Frame> {
         static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let first = trace::first(&FIRST);
@@ -700,6 +723,7 @@ impl Renderer {
         self.cache.begin_frame();
         self.compositor.begin_frame();
         let canvas = self.skia_canvas(scene)?;
+        self.left_out = self.skia_left_out();
         // What this frame did not draw, the next probably will not either.
         for tex in self.cache.end_frame() {
             self.compositor.release(tex);

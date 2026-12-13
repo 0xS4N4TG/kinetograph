@@ -1,6 +1,7 @@
 // What the engine could not draw in the frames a command drew (kinetograph site, /docs/compat/): the frame is drawn anyway, with
 // the native approximation, and this says what was left out. `--strict` turns it into an error.
 
+import type { Renderer } from '@kinetographdev/native';
 import type { Unsupported } from '@kinetographdev/scene';
 import { CliError } from './errors.js';
 
@@ -27,10 +28,11 @@ export interface CompatReport {
 /** Collects what was left out, frame by frame, into one entry per kind. */
 export class LeftOutCollector {
   private readonly kinds = new Map<string, LeftOut>();
-  private frames = 0;
+  /** A frame is added to twice when both the page and the renderer left something out of it. */
+  private readonly frames = new Set<number>();
 
   add(frame: number, unsupported: readonly Unsupported[]): void {
-    if (unsupported.length > 0) this.frames += 1;
+    if (unsupported.length > 0) this.frames.add(frame);
     const seen = new Set<string>();
     for (const item of unsupported) {
       const key = `${item.element}\u0000${item.property ?? ''}\u0000${item.reason}`;
@@ -55,8 +57,22 @@ export class LeftOutCollector {
   }
 
   report(): CompatReport {
-    return { unsupportedFrames: this.frames, leftOut: this.result() };
+    return { unsupportedFrames: this.frames.size, leftOut: this.result() };
   }
+}
+
+/** What the renderer says it left out of a frame or approximated (the addon's `FrameLeftOut`), as report items. */
+export function rendererLeftOut(left: { unsupported: readonly string[]; approximated: readonly string[] }): Unsupported[] {
+  const item = (reason: string): Unsupported => ({ path: '', element: 'renderer', property: null, value: null, reason });
+  return [...left.unsupported.map((what) => item(`not drawn: ${what}`)), ...left.approximated.map((what) => item(`approximated: ${what}`))];
+}
+
+/**
+ * Empties what the renderer left out of the frames it drew since the last call (`Renderer.takeLeftOut`): report items
+ * by frame number. A frame the renderer drew whole has no entry.
+ */
+export function takeRendererLeftOut(renderer: Pick<Renderer, 'takeLeftOut'>): Map<number, Unsupported[]> {
+  return new Map(renderer.takeLeftOut().map((left) => [left.frame, rendererLeftOut(left)]));
 }
 
 function describeItem(item: Pick<LeftOut, 'element' | 'property' | 'values'>): string {
