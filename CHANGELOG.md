@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- `<Text3D>` and `<Extrude>` keep their shape at small sizes: "%" no longer loses its slash and "A" its leg below about size 0.5 (#202).
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
