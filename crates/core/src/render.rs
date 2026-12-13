@@ -2414,6 +2414,36 @@ fn canvas_layer(id: &str, size: (f64, f64), ops: &std::sync::Arc<Vec<canvas::Can
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A card displaced by noise of `seed`, as a page whose `feTurbulence` seed follows the frame sends it.
+    fn displaced(seed: usize) -> Scene {
+        let json = format!(
+            r##"{{"width": 64, "height": 64, "fps": 30, "durationInFrames": 1, "background": "#1b1e26",
+                "layers": [{{"id": "card", "type": "shape", "fill": "#f2ead8", "transform": {{"x": 12, "y": 12}},
+                    "shape": {{"kind": "rect", "width": 40, "height": 40}},
+                    "effects": [{{"type": "displace", "scale": 14,
+                        "turbulence": {{"type": "fractalNoise", "baseFrequency": 0.045, "numOctaves": 3, "seed": {seed}}}}}]}}]}}"##
+        );
+        Scene::from_json(&json, std::path::PathBuf::new()).unwrap()
+    }
+
+    #[test]
+    fn a_seed_per_frame_keeps_a_bounded_number_of_turbulence_tables() {
+        let mut renderer = Renderer::new(displaced(1)).unwrap();
+        let first = renderer.render_frame(0).unwrap();
+        assert_eq!(renderer.compositor.turbulence_table_count(), 1, "the displacement did not draw with the tables");
+        let mut most = 0;
+        for seed in 2..=1000 {
+            renderer.set_scene(displaced(seed)).unwrap();
+            renderer.render_frame(0).unwrap();
+            most = most.max(renderer.compositor.turbulence_table_count());
+        }
+        assert!(most <= 65, "{most} seeds' tables held at once over 1000 frames");
+        // Tables that were dropped are made again, and draw the same.
+        renderer.set_scene(displaced(1)).unwrap();
+        assert_eq!(renderer.render_frame(0).unwrap().rgba, first.rgba);
+    }
+
     #[test]
     fn only_a_sweep_and_a_corner_pin_need_the_layer_box() {
         let dots = |order| {

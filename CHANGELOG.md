@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- The compositor keeps turbulence tables for at most 64 seeds between frames, so a `displace` or `feTurbulence` seed that follows the frame no longer adds a GPU buffer every frame.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
