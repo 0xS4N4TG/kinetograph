@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Fixed
+
+- `loadFont` from `@remotion/fonts` now preserves both ends of a variable font's weight range. Previously, `weight: '300 800'` registered only weight 300.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
