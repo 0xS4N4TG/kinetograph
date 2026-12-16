@@ -22,23 +22,16 @@ export interface LoadFontOptions {
 
 /** Registers the font file; resolves when it is registered (immediately for a local file). */
 export function loadFont(options: LoadFontOptions, download: FontDownloadOptions = {}): Promise<void> {
-  const { family, url, weight, style } = options;
+  const { family, url, style } = options;
   if (typeof url !== 'string' || url === '') throw new TypeError(`loadFont() needs the "url" of the font file for "${family}"`);
+  const [weight, weightMax] = typeof options.weight === 'string' ? options.weight.trim().split(/\s+/) : [options.weight];
+  const register = (path: string) => registerFont({ family, path, weight, weightMax, style });
   if (/^https?:\/\//i.test(url)) {
     return trackFontLoad(
-      fetchFileCached(url, download).then((path) => {
-        registerFont({ family, path, weight: firstWeight(weight), style });
-      }),
-      () => registerFont({ family, path: fetchFileCachedSync(url, download), weight: firstWeight(weight), style }),
+      fetchFileCached(url, download).then(register),
+      () => register(fetchFileCachedSync(url, download)),
     );
   }
-  const path = url.startsWith('file://') ? fileURLToPath(url) : url;
-  registerFont({ family, path, weight: firstWeight(weight), style });
+  register(url.startsWith('file://') ? fileURLToPath(url) : url);
   return Promise.resolve();
-}
-
-/** A weight range such as `'400 700'` registers at its first value. */
-function firstWeight(weight: number | string | undefined): number | string | undefined {
-  if (typeof weight === 'string' && /\s/.test(weight.trim())) return weight.trim().split(/\s+/)[0];
-  return weight;
 }
