@@ -215,6 +215,5 @@ export function Img({ src, style = {}, width, height, id, className, effects, ef
   if (objectFit === 'fill' || objectFit === 'contain' || objectFit === 'cover') fit = objectFit;
   else if (objectFit === 'scale-down') fit = 'contain';
   else if (objectFit !== undefined) warnOnce('Img', 'objectFit', `"${objectFit}" is not supported, using the default`);
-  // Without both sizes the box CSS lays out is not known here (the picture's own size is read when it is drawn).
-  return <Image id={id} src={src} width={w} height={h} fit={fit} domImg={w !== undefined && h !== undefined} />;
+  return <Image id={id} src={src} width={w} height={h} fit={fit} domImg />;
 }

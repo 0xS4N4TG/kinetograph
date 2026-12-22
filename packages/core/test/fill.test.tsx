@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDomAddon } from '@kinetographdev/compat/dom';
+import { installDomGlobals } from '@kinetographdev/compat/shim';
 import { createSceneRoot, Image, Rect, Scene3D, Text, TimelineContext, useTimeline } from '@kinetographdev/react';
 import { AbsoluteFill, Img, resetStyleWarnings } from '../src/fill.js';
 import { Freeze } from '../src/timeline.js';
@@ -277,6 +278,24 @@ describe('as DOM elements', () => {
       { kind: 'native', path: '$0.0', width: 200, height: 100, img: true },
       { kind: 'native', path: '$0.1', width: 0, height: 0 },
       { kind: 'native', path: '$0.2', width: 200, height: 100 },
+    ]);
+  });
+
+  it('Img without a size, or with one side, takes the box of its picture (#220)', () => {
+    installDomGlobals();
+    // The header of a 40 x 20 GIF.
+    const gif = `data:image/gif;base64,${Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 40, 0, 20, 0, 0, 0, 0]).toString('base64')}`;
+    renderDom(
+      <div>
+        <Img src={gif} />
+        <Img src={gif} style={{ width: 100 }} />
+        <Img src={gif} height={10} />
+      </div>,
+    );
+    expect(sent[0].root.children).toEqual([
+      { kind: 'native', path: '$0.0', width: 40, height: 20, img: true },
+      { kind: 'native', path: '$0.1', width: 100, height: 50, img: true },
+      { kind: 'native', path: '$0.2', width: 20, height: 10, img: true },
     ]);
   });
 

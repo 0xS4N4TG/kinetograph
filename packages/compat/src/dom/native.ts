@@ -3,6 +3,7 @@
 
 import type { LayerJson } from '@kinetographdev/scene';
 import { addonFunction, hasAddonFunction } from '../addon.js';
+import { imageSize } from '../shim/element.js';
 import type { DomNode } from '../types.js';
 
 type ElementNode = Extract<DomNode, { kind: 'element' }>;
@@ -36,9 +37,26 @@ export function nativeSize(node: ElementNode): { width?: number; height?: number
     case 'kg-audio':
     case 'kg-sequence':
       return { width: 0, height: 0 };
+    case 'kg-image':
+      return imageBox(props);
     default:
       return { width: first(props.width) ?? 0, height: first(props.height) ?? 0 };
   }
+}
+
+/**
+ * The box of an image: its `width` and `height`. An `<Img>` that leaves one out, or both, takes it from the picture, as
+ * an `img` does: the picture's own size, or the side that keeps its proportions.
+ */
+function imageBox(props: ElementNode['props']): { width: number; height: number } {
+  const width = first(props.width);
+  const height = first(props.height);
+  if (props.domImg !== true || typeof props.src !== 'string' || (width !== undefined && height !== undefined)) return { width: width ?? 0, height: height ?? 0 };
+  const own = imageSize(props.src);
+  if (own === null || own.width === 0 || own.height === 0) return { width: width ?? 0, height: height ?? 0 };
+  if (width !== undefined) return { width, height: (width * own.height) / own.width };
+  if (height !== undefined) return { width: (height * own.width) / own.height, height };
+  return own;
 }
 
 /**
@@ -67,11 +85,13 @@ export function overlaysSiblings(node: ElementNode): boolean {
 }
 
 /**
- * Whether the element's box is laid out as an `img`: an `<Img>` whose size is known, which is one in Remotion. A
- * native `<Image>` is a block of its size.
+ * Whether the element's box is laid out as an `img`: an `<Img>`, which is one in Remotion, unless its size is not known
+ * (a picture that cannot be read here). A native `<Image>` is a block of its size.
  */
 export function laidOutAsImg(node: ElementNode): boolean {
-  return node.type === 'kg-image' && node.props.domImg === true;
+  if (node.type !== 'kg-image' || node.props.domImg !== true) return false;
+  const { width, height } = imageBox(node.props);
+  return width > 0 && height > 0;
 }
 
 function textSize(node: ElementNode): { width: number; height: number } {
