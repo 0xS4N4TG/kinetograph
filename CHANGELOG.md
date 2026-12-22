@@ -15,6 +15,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - A `Date` subclass constructed with no arguments (`class TZDate extends Date { constructor() { super(); } }`, as `@date-fns/tz` does) keeps its class, and `new someDate.constructor()` reads the frame's time instead of the wall clock.
 - Page code runs in UTC with en-US as the default locale, so `new Date().getFullYear()`, `toLocaleString()` and `Intl` formats no longer follow the machine's time zone and locale; a locale or `timeZone` the code names is still used.
 - A project that makes an `AudioWorkletNode` in an `onFrame` callback no longer hangs at "mixing audio" (or in `audio analyze`).
+- Web Animations that finished and no longer show are dropped: a `fill: 'forwards'` animation fully replaced by later ones gets `replaceState: 'removed'` and a `remove` event, so a page that animates on every update no longer slows down over a long render.
 
 ## 0.4.0 (2026-12-13)
 
