@@ -27,6 +27,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - The first parallel render of a `<Lottie animationData>` or an RN-Skia `<Canvas>` on a cold cache no longer fails with `ENOENT`: each render worker writes the cache file under a temporary name of its own.
 - A `Renderer` that is kept can `still()` then `render()`, render twice, or draw after a failed or aborted video; these failed with "a frame was repeated before any frame was sent" or "a repeated frame's pixels are gone".
 - The compositor keeps turbulence tables for at most 64 seeds between frames, so a `displace` or `feTurbulence` seed that follows the frame no longer adds a GPU buffer every frame.
+- The RN-Skia addon keeps picture files up to 256 MB between frames, past it only those the last frame drew, so a `useImage` picture per frame no longer piles up in each worker.
 
 ## 0.4.0 (2026-12-13)
 

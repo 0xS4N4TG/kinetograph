@@ -6,9 +6,11 @@
 //! by the hash of their content, so a tree carries the name, not the bytes. They
 //! are kept up to [`DATA_BUDGET`] bytes, the least recently used dropped first.
 //! A video's pictures ([`Assets::put_frame_data`]) live for a frame: only the
-//! last [`FRAME_KEEP`] are kept.
+//! last [`FRAME_KEEP`] are kept. Picture files are kept up to [`IMAGE_BUDGET`]
+//! bytes; past it, a new draw keeps only the ones the draw before it used
+//! ([`Assets::begin_draw`]), so a picture file per frame does not pile up.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -28,7 +30,13 @@ struct Held<T> {
 #[derive(Default)]
 pub struct Assets {
     typefaces: HashMap<PathBuf, Held<Typeface>>,
-    images: HashMap<PathBuf, Held<Image>>,
+    /// The picture files read, each with the size of its file (what the lazily decoded `Image` holds on to).
+    images: HashMap<PathBuf, (Held<Image>, usize)>,
+    image_bytes: usize,
+    /// The paths of `images` asked for since the last `begin_draw`.
+    images_used: HashSet<PathBuf>,
+    /// `IMAGE_BUDGET` unless set (`set_image_budget`).
+    image_budget: Option<usize>,
     effects: HashMap<String, RuntimeEffect>,
     /// What `put_data` was given, by the hash of the bytes, with when it was last used.
     data: HashMap<String, (Data, u64)>,
@@ -46,6 +54,8 @@ pub struct Assets {
 
 /// The most bytes `put_data` keeps.
 pub const DATA_BUDGET: usize = 1 << 30;
+/// The bytes of picture files kept from one draw to the next before those the last draw did not use are dropped.
+pub const IMAGE_BUDGET: usize = 256 << 20;
 /// The frame pictures `put_frame_data` keeps.
 pub const FRAME_KEEP: usize = 16;
 
@@ -180,6 +190,27 @@ impl Assets {
         self.budget = Some(bytes);
     }
 
+    /// Starts a draw (`render`). Past the budget, only the picture files the draw before asked for are kept; within a
+    /// draw nothing is dropped, so a draw that needs more than the budget reads each file once.
+    pub fn begin_draw(&mut self) {
+        if self.image_bytes > self.image_budget.unwrap_or(IMAGE_BUDGET) {
+            let used = &self.images_used;
+            self.images.retain(|path, _| used.contains(path));
+            self.image_bytes = self.images.values().map(|(_, bytes)| bytes).sum();
+        }
+        self.images_used.clear();
+    }
+
+    /// Keeps at most `bytes` of picture files between draws from now on (tests; the default is `IMAGE_BUDGET`).
+    pub fn set_image_budget(&mut self, bytes: usize) {
+        self.image_budget = Some(bytes);
+    }
+
+    /// The picture files kept: their bytes, and how many.
+    pub fn kept_images(&self) -> (usize, usize) {
+        (self.image_bytes, self.images.len())
+    }
+
     /// What is kept: the bytes of `put_data`, how many pieces, and how many frame pictures.
     pub fn kept(&self) -> (usize, usize, usize) {
         (self.data_bytes, self.data.len(), self.frames.len())
@@ -273,19 +304,27 @@ impl Assets {
     /// The picture in the PNG, JPEG, WebP or GIF file at `path`.
     pub fn image(&mut self, path: &Path) -> Result<Image, Error> {
         let modified = fs::metadata(path).ok().and_then(|m| m.modified().ok());
-        if let Some(held) = self.images.get(path).filter(|h| h.modified == modified) {
+        if let Some((held, _)) = self
+            .images
+            .get(path)
+            .filter(|(h, _)| h.modified == modified)
+        {
+            self.images_used.insert(path.to_path_buf());
             return Ok(held.value.clone());
         }
         let (data, modified) = read(path)?;
+        let bytes = data.len();
         let image = Image::from_encoded(data)
             .ok_or_else(|| Error(format!("{}: not a picture Skia can decode", path.display())))?;
-        self.images.insert(
-            path.to_path_buf(),
-            Held {
-                modified,
-                value: image.clone(),
-            },
-        );
+        self.images_used.insert(path.to_path_buf());
+        let held = Held {
+            modified,
+            value: image.clone(),
+        };
+        if let Some((_, old)) = self.images.insert(path.to_path_buf(), (held, bytes)) {
+            self.image_bytes -= old;
+        }
+        self.image_bytes += bytes;
         Ok(image)
     }
 }
