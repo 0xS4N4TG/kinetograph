@@ -70,7 +70,7 @@ describe('virtual time', () => {
     expect(Ctor.now()).toBe(VIRTUAL_EPOCH_MS + 500);
     uninstallDeterminism();
     expect(new Date(0).constructor).toBe(Date);
-    expect(Date.prototype.constructor.now()).toBeGreaterThan(VIRTUAL_EPOCH_MS + 500);
+    expect((Date.prototype.constructor as DateConstructor).now()).toBeGreaterThan(VIRTUAL_EPOCH_MS + 500);
   });
 });
 
