@@ -24,6 +24,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - A scene field the engine cannot read names its layer and effect: ``layer "$0": grain: missing field `seed` ``, not only a position in the serialised scene (#199).
 - What the renderer leaves out or approximates (an SVG picture's text, a video that fails to decode, an `feImage` too large for its texture) reaches `--strict` and the compat report, frame by frame (`Renderer.takeLeftOut`).
 - Rive files with pictures render whatever the working directory: the pictures go under the home folder by an absolute path, not a relative `.cache` in the project; with no home folder the frame fails with a clear error.
+- The first parallel render of a `<Lottie animationData>` or an RN-Skia `<Canvas>` on a cold cache no longer fails with `ENOENT`: each render worker writes the cache file under a temporary name of its own.
 
 ## 0.4.0 (2026-12-13)
 

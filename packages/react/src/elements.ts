@@ -4,10 +4,6 @@
 // `<Audio>`) read it from the timeline here, so the host tree stays free of
 // anything but plain data.
 
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { createElement, Fragment, useEffect, type ReactNode, type Ref } from 'react';
 import { resolveRemoteAsset } from '@kinetographdev/compat/dom';
 import type {
@@ -41,6 +37,7 @@ import type {
   Turbulence,
   Vec3,
 } from '@kinetographdev/scene';
+import { cacheAnimationData } from './lottie-cache.js';
 import { useTimeline, type TimelineState } from './timeline.js';
 import type { VideoClipTime, VideoFramePicture } from '@kinetographdev/scene';
 
@@ -474,34 +471,6 @@ export function GlslShader(props: GlslShaderProps) {
 }
 
 // ---- <Lottie> ----
-
-/** Where animation data is written for the renderer to read (the scene's `src` is a file). */
-function lottieCacheDir(): string {
-  return join(homedir(), '.cache', 'kinetograph', 'lottie');
-}
-
-/** Hashing a large animation on every frame would be most of a frame's cost, so a data object is hashed once. */
-const writtenData = new WeakMap<object, string>();
-
-/**
- * Writes `animationData` to `<cache>/<sha256 of its JSON>.json` unless that file exists, and returns the path. The
- * name is the content hash, so the same animation is one file however often it is rendered and concurrent writers
- * agree; the write goes through a temporary name so a reader never sees half a file.
- */
-function cacheAnimationData(data: unknown): string {
-  const known = typeof data === 'object' && data !== null ? writtenData.get(data) : undefined;
-  if (known !== undefined && existsSync(known)) return known;
-  const json = JSON.stringify(data);
-  const path = join(lottieCacheDir(), `${createHash('sha256').update(json).digest('hex')}.json`);
-  if (!existsSync(path)) {
-    mkdirSync(lottieCacheDir(), { recursive: true });
-    const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, json);
-    renameSync(tmp, path);
-  }
-  if (typeof data === 'object' && data !== null) writtenData.set(data, path);
-  return path;
-}
 
 export function Lottie(props: LottieProps) {
   const { frame, config } = useTimeline();

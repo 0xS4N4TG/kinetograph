@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use kinetograph_skia::{Assets, Error as SkiaError};
 use napi::{Error, Result};
@@ -18,6 +19,9 @@ thread_local! {
     /// Fonts and pictures read for one frame are kept for the next.
     static ASSETS: RefCell<Assets> = RefCell::new(Assets::default());
 }
+
+/// Counts the pictures written by this process, on every thread: a temporary file's name carries it.
+static WRITES: AtomicU64 = AtomicU64::new(0);
 
 fn failed(error: impl std::fmt::Display) -> Error {
     Error::from_reason(error.to_string())
@@ -100,10 +104,21 @@ fn write_png(rgba: &[u8], width: u32, height: u32, dir: &Path) -> Result<String>
             .ok_or_else(|| failed("renderSkia: the picture could not be encoded"))?;
         fs::create_dir_all(dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
         // Written under another name and renamed, so that a render running in parallel never reads half a file.
-        let partial = dir.join(format!("{name}.{}.part", std::process::id()));
+        // Render workers are threads of one process and draw the same first frame, so the name is each write's own.
+        let partial = dir.join(format!(
+            "{name}.{}.{}.part",
+            std::process::id(),
+            WRITES.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::write(&partial, png.as_bytes())
             .map_err(|e| failed(format!("{}: {e}", partial.display())))?;
-        fs::rename(&partial, &path).map_err(|e| failed(format!("{}: {e}", path.display())))?;
+        if let Err(e) = fs::rename(&partial, &path) {
+            // Windows refuses to replace a file another writer has open; that writer's file has the same pixels.
+            let _ = fs::remove_file(&partial);
+            if !path.exists() {
+                return Err(failed(format!("{}: {e}", path.display())));
+            }
+        }
         prune(dir);
     }
     Ok(path.to_string_lossy().into_owned())
@@ -256,4 +271,43 @@ pub fn svg_size(request_json: String) -> Result<String> {
         .ok_or_else(|| failed("svgSize: svg is required"))?;
     let (width, height) = kinetograph_skia::svg_size(svg).map_err(failed)?;
     Ok(json!({ "width": width, "height": height }).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Barrier};
+
+    /// Render workers are threads of one process, and each draws the same first frame at the same moment.
+    #[test]
+    fn threads_writing_the_same_picture_all_succeed() {
+        let dir = std::env::temp_dir().join(format!("kg-skia-node-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        const THREADS: usize = 8;
+        for round in 0..200u32 {
+            // A new picture each round, so every round starts with no file.
+            let rgba: Vec<u8> = (0..64 * 64 * 4).map(|i| (i as u32 ^ round) as u8).collect();
+            let barrier = Arc::new(Barrier::new(THREADS));
+            let writers: Vec<_> = (0..THREADS)
+                .map(|_| {
+                    let (dir, rgba, barrier) = (dir.clone(), rgba.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        write_png(&rgba, 64, 64, &dir).map_err(|e| e.to_string())
+                    })
+                })
+                .collect();
+            for writer in writers {
+                let path = writer.join().unwrap().expect("every writer has the picture");
+                assert!(fs::read(path).unwrap().starts_with(b"\x89PNG"));
+            }
+        }
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "part"))
+            .collect();
+        assert!(left.is_empty(), "temporary files left: {left:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
