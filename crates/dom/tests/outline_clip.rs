@@ -12,8 +12,10 @@ fn box_of(name: &str, body: &str, color: [u8; 3]) -> Option<(u32, u32, u32, u32)
     let (out, frame, diff) = compare(name, body, 260, 260);
     assert!(out.unsupported.is_empty(), "{name}: {:?}", out.unsupported);
     if let Some(d) = diff {
-        // Only the anti-aliased edge of a rounded box may differ from Chrome.
-        assert!(d.bad_share < 0.001, "{name}: {d:?}");
+        // Every rounded edge is anti-aliased a little differently from Chrome's, clipped or not (at most 95 of 255 on
+        // this one); a missing or misplaced ring differs by 255.
+        let (share, max) = if body.contains("border-radius") { (0.004, 110) } else { (0.001, 255) };
+        assert!(d.bad_share < share && d.max <= max, "{name}: {d:?}");
     }
     let mut found: Option<(u32, u32, u32, u32)> = None;
     for (i, px) in frame.rgba.chunks(4).enumerate() {

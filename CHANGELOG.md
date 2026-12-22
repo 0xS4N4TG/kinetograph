@@ -3,6 +3,14 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## 0.4.2 (unreleased)
+
+### Fixed
+
+- A native `<Img>`, shape, canvas, video or 3D scene inside a DOM element keeps its place when an element around it has a `z-index`, `isolation`, `will-change` or a transform that comes to nothing (`translateY(0px)`, `scale(1)`) (#218).
+- An element with `overflow: hidden` (or `clip`, `auto`, `scroll`) draws its own `outline` (#219).
+- An `<Img>` with only a size, or none, among DOM elements is laid out as an `img`: `text-align` moves it, images sit side by side and beside text, and its line has room for the descent (#220).
+
 ## 0.4.1 (2026-12-23)
 
 ### Added
@@ -33,18 +41,6 @@ Kinetograph is in beta, so APIs can still change between versions.
 - libx264 and libx265 encode at a fixed thread count, and the external ffmpeg gets it as `-threads`, so the encoded video no longer depends on the machine's core count.
 - RN-Skia `<Text>`, `<TextPath>` and `<Paragraph>` draw unhinted glyphs with linear metrics, as the main painter does, so glyphs and line breaks no longer differ between operating systems.
 - Two WebGL layers of the same size in one frame each keep their own picture: passes that read the shared drawing buffer are submitted before the next layer's pixels overwrite it.
-
-### Fixed
-
-- An element with `overflow: hidden` (or `clip`, `auto`, `scroll`) draws its own `outline` (#219).
-
-### Fixed
-
-- A native `<Img>`, shape, canvas, video or 3D scene inside a DOM element keeps its place when an element around it has a `z-index`, `isolation`, `will-change` or a transform that comes to nothing (`translateY(0px)`, `scale(1)`) (#218).
-
-### Fixed
-
-- An `<Img>` with only a size, or none, among DOM elements is laid out as an `img`: `text-align` moves it, images sit side by side and beside text, and its line has room for the descent (#220).
 
 ## 0.4.0 (2026-12-13)
 
