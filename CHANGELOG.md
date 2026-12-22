@@ -28,6 +28,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - A `Renderer` that is kept can `still()` then `render()`, render twice, or draw after a failed or aborted video; these failed with "a frame was repeated before any frame was sent" or "a repeated frame's pixels are gone".
 - The compositor keeps turbulence tables for at most 64 seeds between frames, so a `displace` or `feTurbulence` seed that follows the frame no longer adds a GPU buffer every frame.
 - The RN-Skia addon keeps picture files up to 256 MB between frames, past it only those the last frame drew, so a `useImage` picture per frame no longer piles up in each worker.
+- The inline SVG paint cache is bounded by bytes (64 MB a thread), keeping only the last frame's paints past it, so an SVG that changes every frame no longer holds several GB per worker.
 
 ## 0.4.0 (2026-12-13)
 
