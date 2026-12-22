@@ -204,6 +204,37 @@ test('beginVideo builds a video from a scene that changes every frame, with audi
   assert.ok(renderer.still(sceneA(), 0, repo).length > 0);
 });
 
+// A scene whose frames are all the same, so each frame is a repeat of the one before it.
+const heldScene = () => {
+  const scene = JSON.parse(sceneA());
+  scene.layers[0].transform.x = 20;
+  return JSON.stringify(scene);
+};
+
+test('a renderer that is kept starts each render, video and still from nothing', { skip }, () => {
+  const dir = tmp();
+  const renderer = new native.Renderer();
+  // A still, then a render whose first frame is the same picture: the new encoder has no frame to repeat.
+  renderer.still(heldScene(), 0, repo);
+  const first = renderer.render(heldScene(), path.join(dir, 'a.mp4'), { baseDir: repo, range: '0..6' });
+  assert.equal(first.frames, 6);
+  // And a second render after the first.
+  const second = renderer.render(heldScene(), path.join(dir, 'b.mp4'), { baseDir: repo, range: '0..6' });
+  assert.equal(second.frames, 6);
+  // A frame-by-frame video after a render.
+  const writer = renderer.beginVideo(path.join(dir, 'c.mp4'), { width: 320, height: 180, fps: 30 });
+  for (let frame = 0; frame < 4; frame++) writer.pushFrame(heldScene(), frame, repo);
+  assert.equal(writer.finish().frames, 4);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['a.mp4', 'b.mp4', 'c.mp4']);
+  // A video that fails leaves its last frame started and never read back: a still after it is drawn, not taken from
+  // that frame. (The second frame is the wrong size; `finish` waits for the writer's thread and reports it.)
+  const failed = renderer.beginVideo(path.join(dir, 'd.mp4'), { width: 320, height: 180, fps: 30 });
+  failed.pushFrame(heldScene(), 0, repo);
+  failed.pushFrame(sceneB(), 1, repo);
+  rejects(() => failed.finish(), 'INVALID_ARG');
+  assert.deepEqual(renderer.still(heldScene(), 0, repo), new native.Renderer().still(heldScene(), 0, repo));
+});
+
 test('a video of the wrong size, or aborted, leaves no file', { skip }, () => {
   const dir = tmp();
   const renderer = new native.Renderer();

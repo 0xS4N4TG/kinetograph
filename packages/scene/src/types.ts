@@ -1867,6 +1867,8 @@ export interface Unsupported {
   property: string | null;
   value: string | null;
   reason: string;
+  /** Set on what the renderer drew, only another way than asked: warned about, and `--strict` does not fail on it. */
+  approximated?: true;
 }
 
 /** A `<Sequence>` as the timeline sees it (packages/cli/skills/kinetograph-markup/references/AUTHORING.md §11.4). */

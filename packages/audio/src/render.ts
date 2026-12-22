@@ -10,7 +10,7 @@ import { shiftPitch } from './pitch.js';
 import { registeredCallbacks } from './registry.js';
 import { parseFxChain, type FxChain } from './hf-fx/chain.js';
 import { parseFxLanes, parseVolumeLane, volumeEnvelope, type Lane } from './hf-fx/automation.js';
-import { chainTailSeconds, MAX_TAIL_SECONDS, runFxChain } from './hf-fx/graph.js';
+import { chainTailSeconds, MAX_TAIL_SECONDS, runFxChain, useRealTimer } from './hf-fx/graph.js';
 
 export interface AudioPcm {
   sampleRate: number;
@@ -108,7 +108,15 @@ async function renderOnce(
       ? await scheduleGraph(ctx, options.pageAudio, { fps, first, sampleRate, loadFile: (path) => decode(ctx, path, options.baseDir, options.decodeAudio) })
       : null;
   // Both awaited at once, so a suspend that fails while the render runs is never an unhandled rejection.
-  const [rendered, refused] = await Promise.all([ctx.startRendering(), graph ? graph.done : false]);
+  // An `onFrame` callback may have made an `AudioWorkletNode`, whose processors `startRendering` waits for with `setTimeout`.
+  const release = useRealTimer();
+  let rendered: AudioBuffer;
+  let refused: boolean;
+  try {
+    [rendered, refused] = await Promise.all([ctx.startRendering(), graph ? graph.done : false]);
+  } finally {
+    release();
+  }
   if (refused) return null;
   if (graph) {
     // A call the mix could not make (a node it lacks) is said, not left as silence.

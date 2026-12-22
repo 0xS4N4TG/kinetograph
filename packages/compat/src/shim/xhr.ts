@@ -2,12 +2,16 @@
 // `blob:` URLs, the downloaded remote files) and refuses what `fetch` refuses, with the same message in the `error`
 // event's `message`. Asynchronous only: a synchronous request would have to block this thread.
 
+import { BrowserEventTarget, callHandler } from './event-target.js';
 import { parseXmlDocument, type XmlDocument } from './xml.js';
 
 type Handler = ((event: Event) => void) | null;
 const EVENTS = ['readystatechange', 'loadstart', 'progress', 'load', 'error', 'abort', 'timeout', 'loadend'] as const;
 
-export class XMLHttpRequestShim extends EventTarget {
+/** The last request sent, finished: the next one's `load` or `error` waits for it. */
+let sendTail: Promise<unknown> = Promise.resolve();
+
+export class XMLHttpRequestShim extends BrowserEventTarget {
   static readonly UNSENT = 0;
   static readonly OPENED = 1;
   static readonly HEADERS_RECEIVED = 2;
@@ -86,17 +90,29 @@ export class XMLHttpRequestShim extends EventTarget {
   send(body?: BodyInit | null): void {
     if (this.readyState !== 1) throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': the object's state must be OPENED.", 'InvalidStateError');
     this.fire('loadstart');
+    // The reply's headers arrive in the order of the `fetch` calls (the shim's `fetch` keeps it). The end of each request
+    // (`load` or `error`, after the body is read) waits for the requests sent before it, so it keeps the order of `send()`.
+    const read = (async () => {
+      const reply = await fetch(this.url, { method: this.method, headers: this.headers, ...(body !== undefined && body !== null ? { body } : {}) });
+      if (this.aborted) return undefined;
+      this.reply = reply;
+      this.status = reply.status;
+      this.statusText = reply.statusText;
+      this.responseURL = this.url;
+      this.setState(2);
+      return this.read(reply);
+    })();
+    read.catch(() => undefined);
+    const turn = sendTail.then(() => read);
+    sendTail = turn.then(
+      () => undefined,
+      () => undefined,
+    );
     void (async () => {
       try {
-        const reply = await fetch(this.url, { method: this.method, headers: this.headers, ...(body !== undefined && body !== null ? { body } : {}) });
+        const response = await turn;
         if (this.aborted) return;
-        this.reply = reply;
-        this.status = reply.status;
-        this.statusText = reply.statusText;
-        this.responseURL = this.url;
-        this.setState(2);
-        this.response = await this.read(reply);
-        if (this.aborted) return;
+        this.response = response;
         this.setState(3);
         this.fire('progress');
         this.setState(4);
@@ -137,11 +153,7 @@ export class XMLHttpRequestShim extends EventTarget {
   }
   private dispatch(event: Event): void {
     const handler = (this as unknown as Record<string, Handler>)[`on${event.type}`];
-    try {
-      handler?.call(this, event);
-    } catch (error) {
-      console.error(`Uncaught ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`);
-    }
+    callHandler(handler, this, event);
     this.dispatchEvent(event);
   }
 }

@@ -44,6 +44,34 @@ describe('virtual time', () => {
     class Sub extends Date {}
     expect(new Sub(5).getTime()).toBe(5);
   });
+
+  it('keeps the class of a Date subclass constructed with no arguments', () => {
+    setVirtualFrame(15, 30);
+    class Zoned extends Date {
+      constructor() {
+        super();
+      }
+      zone(): string {
+        return 'UTC';
+      }
+    }
+    const zoned = new Zoned();
+    expect(zoned).toBeInstanceOf(Zoned);
+    expect(zoned.zone()).toBe('UTC');
+    expect(zoned.getTime()).toBe(VIRTUAL_EPOCH_MS + 500);
+  });
+
+  it('gives virtual time through a date\'s own constructor', () => {
+    setVirtualFrame(15, 30);
+    const other = new Date(0);
+    expect(other.constructor).toBe(Date);
+    const Ctor = other.constructor as DateConstructor;
+    expect(new Ctor().getTime()).toBe(VIRTUAL_EPOCH_MS + 500);
+    expect(Ctor.now()).toBe(VIRTUAL_EPOCH_MS + 500);
+    uninstallDeterminism();
+    expect(new Date(0).constructor).toBe(Date);
+    expect((Date.prototype.constructor as DateConstructor).now()).toBeGreaterThan(VIRTUAL_EPOCH_MS + 500);
+  });
 });
 
 describe('Math.random', () => {

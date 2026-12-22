@@ -682,7 +682,7 @@ frame (§8).
 
 Exported from `@kinetographdev/core` (and so from `remotion` through the CLI's alias), behaving as Remotion documents
 them: `useCurrentFrame`, `useVideoConfig`, `interpolate`, `interpolateColors`, `spring`, `measureSpring`, `Easing`,
-`random`, `Sequence`, `Series` (and `TransitionSeries`: children wrapped in a `React.Fragment`, nested ones too, are flattened, so a `.map()` can emit a Transition and Sequence pair), `Loop`, `Freeze`, `AbsoluteFill`, `Img`, `Audio` (re-exported from react), `staticFile`,
+`random`, `Sequence`, `Series` (and `TransitionSeries`: children wrapped in a `React.Fragment`, nested ones too, are flattened, so a `.map()` can emit a Transition and Sequence pair), `Loop`, `Freeze`, `AbsoluteFill`, `Img`, `ImageSequence`, `Audio` (re-exported from react), `staticFile`,
 `delayRender`, `continueRender`, `cancelRender`, `getRemotionEnvironment`, `Composition`, `Still`, `Folder`,
 `registerRoot`, `getInputProps`.
 `random(seed)` is bit-exact with Remotion's; the rest match its documented behaviour, tested against values recorded
@@ -704,6 +704,11 @@ Mapping onto the engine:
   author's style on top), drawn by the CSS engine.
 - `Img` is `<Image>` with `style.width`, `style.height`, `style.objectFit` mapped to `width`, `height`, `fit`; with any
   other style key, a percentage size, an `objectFit` the image layer lacks, or a `className` it is an `img`.
+- `ImageSequence` shows one file of a numbered sequence per frame, as `Img`: `src` has the number as a `#` run
+  (`staticFile('shots/B03.1_####.png')`, zero-padded to the run's length) or `%04d`/`%d`, on disk (not a URL); `startNumber`
+  (default 1) is the first file's. The frame is the enclosing Sequence's; `trimBefore`, `trimAfter` and `loop` are `<Video>`'s, and
+  past the end it holds the last file. A frame whose file is missing draws nothing and is reported
+  (`ImageSequence { src }`); `--strict` fails it.
 - `staticFile(name)` is the absolute path of `name` in the public directory, `setPublicDir(dir)` (default
   `<entry directory>/public`, set by the CLI).
 - `delayRender(label?)` returns a handle; `renderFrame` waits until every handle is continued, failing after 30 s (`--timeout <ms>` on the CLI,
@@ -885,6 +890,8 @@ Once installed:
   seed before the first.
 - `Date.now()`, `new Date()` with no arguments and `performance.now()` return the virtual time: `Date` from
   `2026-01-01T00:00:00Z` plus `frame / fps` seconds, `performance.now()` `frame / fps * 1000`.
+- `TZ` and `LANG` are ignored while rendering: dates are in UTC and the default locale is en-US (a locale or
+  `timeZone` the code names is honoured).
 - `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` and `requestAnimationFrame` run on the virtual clock:
   callbacks fire, in due order, when `setVirtualFrame` moves the clock past their time; `requestAnimationFrame`
   callbacks run once per frame with the virtual `performance.now()`, after the frame has rendered (so a library that
@@ -1429,8 +1436,8 @@ rendered, so a whole timeline is the union over frames; two entries with one `ke
 - **Thumbnails.** `/api/thumbnail` draws a small JPEG of a frame for the timeline's clips through the preview worker,
   one at a time and only once no preview frame has been asked for in 250 ms, so playback and scrubbing never wait for
   one. Thumbnails are kept (400, by the build they were drawn from, composition, frame, props and size). The answer's
-  `X-Build` is the build drawn; when it is the `build` the address names, the answer is `immutable`, else `no-store`
-  (the project was rebuilt while it waited).
+  `X-Build` is the build drawn; when it is the `build` the address names, the answer is `no-cache` with an `ETag` of
+  this launch and build (answered `304` without drawing), else `no-store` (the project was rebuilt while it waited).
 - **Chat.** The server keeps the conversation with the coding agent (the user's messages, what the agent sent, the
   permissions answered). When the window that began it closes, the agent waits 30 s (`agentReclaimMs`) for it to come
   back: the next window to connect takes it over and is sent `agent.history`, which the chat replays. Starting over,

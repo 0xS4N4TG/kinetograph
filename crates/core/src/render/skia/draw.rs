@@ -608,7 +608,7 @@ impl Translator {
                 }
                 MatteMode::LuminanceInverted => {
                     p.set_color_filter(skia_safe::luma_color_filter::new());
-                    self.stats.no("luminanceInverted matte (drawn as alphaInverted of luma)");
+                    self.stats.approx("luminanceInverted matte (drawn as alphaInverted of luma)");
                 }
             }
             self.save_layer(canvas, bounds, &p, None);
@@ -1543,7 +1543,7 @@ impl Translator {
         }
         let pic = self.svg_files.get(src).cloned().flatten();
         match &pic {
-            Some(p) if p.has_text() => self.stats.approx("SVG picture text (left out: a picture sets text in no fonts)"),
+            Some(p) if p.has_text() => self.stats.no("SVG picture text (left out: a picture sets text in no fonts)"),
             Some(_) => {}
             None => self.stats.no("SVG picture (the file cannot be read)"),
         }
@@ -2190,7 +2190,7 @@ impl Translator {
         let backdrop = if !crate::render::uses_backdrop(siblings, layer) {
             None
         } else if self.in_skia_layer(canvas) {
-            self.stats.approx("backdrop of a GPU-drawn layer in a Skia layer (left out)");
+            self.stats.no("backdrop of a GPU-drawn layer in a Skia layer (left out)");
             None
         } else {
             match host.skia_backdrop(canvas, self.rec.as_ref(), &self.held) {

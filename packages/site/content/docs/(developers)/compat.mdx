@@ -31,7 +31,7 @@ Layers blend in sRGB, like a browser. Set `blendSpace: 'linear'` for linear-ligh
 The engine never switches to a browser. It skips the item or draws something close, and warns.
 
 - `render`, `still` and `strip` print one line per kind of problem (element, property, reason, frames), at most 12 lines. Only frames where the element is on screen count.
-- `--strict` stops the command at the first frame with anything unsupported: error code `UNSUPPORTED_CONTENT`, exit code 1, no output file. Use it in CI and final renders.
+- `--strict` stops the command at the first frame with anything unsupported: error code `UNSUPPORTED_CONTENT`, exit code 1, no output file. Use it in CI and final renders. What the renderer only approximates (`renderer: approximated: ...`, such as film grain, luminance masks and synthetic bold) is a warning, not a failure.
 - `kinetograph doctor <entry>` goes through every frame without the GPU and lists what can't be drawn, on which frames, and any scene a render would refuse. Run it before a long render. It takes a HyperFrames page too.
 - `--json` puts the full list under `compat.leftOut`. `doctor` is also an MCP tool.
 

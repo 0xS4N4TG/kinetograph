@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setDomEnvironment } from '../src/environment.js';
-import { cloneMessage, installDomGlobals, resetWorkers, setWorkerHold, setWorkerModuleLoader, whenWorkersIdle } from '../src/shim/index.js';
+import { cloneMessage, installDomGlobals, resetWorkers, setWorkerHold, setWorkerModuleLoader, setWorkerRealm, whenWorkersIdle } from '../src/shim/index.js';
 
 installDomGlobals();
 const dir = mkdtempSync(join(tmpdir(), 'kg-worker-'));
@@ -13,6 +13,7 @@ afterEach(() => {
   resetWorkers();
   setWorkerHold(null);
   setWorkerModuleLoader(null);
+  setWorkerRealm(null);
 });
 
 /** The messages `worker` posts back, after `send` has run, once the queue is idle. */
@@ -223,8 +224,43 @@ describe('the frame hold', () => {
   });
 });
 
+describe('async work a worker awaits', () => {
+  // The reply comes from another thread, some turns of the event loop after the queue has gone quiet.
+  const WASM = 'new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])';
+  const cases: [string, string, unknown][] = [
+    ['WebAssembly.instantiate', `(await WebAssembly.instantiate(${WASM})).instance instanceof WebAssembly.Instance`, true],
+    ['crypto.subtle.digest', 'new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(1 << 22))).length', 32],
+  ];
+  for (const [name, expression, reply] of cases) {
+    it(`holds the frame until ${name} has settled and its reply is delivered`, async () => {
+      const events: unknown[] = [];
+      setWorkerHold(() => {
+        events.push('hold');
+        return () => events.push('release');
+      });
+      const worker = new Worker(URL.createObjectURL(new Blob([`onmessage = async () => postMessage(${expression});`])));
+      worker.onmessage = (event) => events.push(event.data);
+      worker.postMessage(0);
+      await whenWorkersIdle();
+      // On the wall clock, so the reply arrives either way and the order is what is compared.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(events).toEqual(['hold', reply, 'release']);
+    });
+  }
+});
+
 describe('navigator.hardwareConcurrency', () => {
   it('is 4 whatever the machine has', () => {
     expect(navigator.hardwareConcurrency).toBe(4);
+  });
+});
+
+describe('setWorkerRealm', () => {
+  it('is given the global of each worker before its script runs', async () => {
+    setWorkerRealm((realm) => {
+      (realm as { Intl: { pinned?: boolean } }).Intl.pinned = true;
+    });
+    const worker = new Worker(`data:text/javascript,${encodeURIComponent('postMessage(Intl.pinned === true && Intl !== undefined);')}`);
+    expect(await collect(worker)).toEqual([true]);
   });
 });

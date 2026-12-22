@@ -193,6 +193,12 @@ export function dawnLoadMessage(error: unknown, override?: string): string {
   return `${head}Dawn cannot be loaded (${first}). ${unset}`;
 }
 
+const STARTER = Symbol.for('kinetograph.dawn.starter');
+/** How this thread starts the library (its load, and its GPU object): a host whose threads can be stopped at any time keeps them running for it. */
+export function setDawnStarter(run: (<T>(start: () => T) => T) | null): void {
+  (globalThis as Any)[STARTER] = run;
+}
+
 function load(): NonNullable<typeof dawn> {
   if (dawn !== null) return dawn;
   const override = process.env.KINETOGRAPH_DAWN_MODULE || undefined;
@@ -235,8 +241,12 @@ export function dawnGlobals(): Record<string, unknown> {
 /** The `navigator.gpu` of the page: Dawn's GPU object, its adapters fixed. Made once per thread. */
 export function installDawn(h: Hooks): Any {
   hooks = h;
-  const d = load();
-  if (gpu === null) gpu = createGpu(d);
+  const start = (): NonNullable<typeof dawn> => {
+    const library = load();
+    if (gpu === null) gpu = createGpu(library);
+    return library;
+  };
+  const d: NonNullable<typeof dawn> = gpu === null && typeof (globalThis as Any)[STARTER] === 'function' ? (globalThis as Any)[STARTER](start) : start();
   // Once per library: every copy of this module in the process (each project bundle has one) shares the patched classes, which look up the
   // copy that is current (`shared.scope.host`) at each call. Patched again, each call would pass through every copy's layer and each copy's hooks.
   if (patchOf(d.globals) === undefined) {

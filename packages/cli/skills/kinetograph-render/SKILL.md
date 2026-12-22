@@ -2,7 +2,7 @@
 name: kinetograph-render
 description: Look at, check and export a Kinetograph composition. Use to see frames (`still`, `strip`, `onion`), check a project without pixels (`inspect`, `lint`, `check`, `doctor`, `snapshot`, `audio analyze`), render to MP4, MOV, WebM, GIF or an image sequence, choose codecs, ProRes profiles, alpha and size, or confirm a render came out right.
 metadata:
-  version: "0.4.0"
+  version: "0.4.1"
 ---
 
 # Look, check, render
@@ -57,7 +57,7 @@ JS stage for every frame, with no GPU, and reports what the engine cannot draw (
 
 Remove or replace what the top issues name, then run it again; 100% clean means nothing is left out. `still`, `strip` and
 `render` warn about the same on stderr (`compat.leftOut` with `--json`); `--strict` fails with `UNSUPPORTED_CONTENT` on the
-first such frame. Run `doctor` before a long render of a project that uses DOM elements or CSS.
+first such frame, but not on a `renderer: approximated: ...` line. Run `doctor` before a long render of a project that uses DOM elements or CSS.
 
 ## 4. Render
 

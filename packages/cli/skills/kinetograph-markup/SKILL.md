@@ -2,7 +2,7 @@
 name: kinetograph-markup
 description: Write or change a Kinetograph composition: the Remotion API, native elements (Layer, Rect, Text, Image, Camera, Audio), layout, type, fonts, media, effects, Web Audio sound, timing, plugins, and what the engine draws and does not. Use when writing or editing the TSX, HTML or JSON scene of a video.
 metadata:
-  version: "0.4.0"
+  version: "0.4.1"
 ---
 
 # Write a composition
@@ -56,6 +56,7 @@ Every element takes `id`, `x`, `y`, `scale`, `rotation`, `origin="center"`, `opa
 | `<Rect>`, `<Ellipse>`, `<Path>`, `<Shape>` | vector shapes with `fill` (colour or gradient) and `stroke` |
 | `<Text>` | text; `font`, `size`, `color`, `maxWidth`, `align`, per-character `chars` |
 | `<Image>`, `<Img>` | PNG, JPEG, GIF, WebP, SVG files; `fit="cover"` |
+| `<ImageSequence>` | numbered files, one per frame: `src="shots/a_####.png"`, `startNumber`, `trimBefore`, `trimAfter`, `loop` |
 | `<Noise>`, `<MeshGradient>`, `<Lottie>` | generated and Lottie layers |
 | `<Camera>` | a perspective camera for 3D transforms |
 | `<Audio>` | a sound file: `src`, `volume`, `trimBefore`, `playbackRate`, `loop` |

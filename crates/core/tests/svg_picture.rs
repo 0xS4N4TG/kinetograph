@@ -128,3 +128,20 @@ fn a_broken_svg_is_an_error_naming_the_file() {
     let message = err.to_string();
     assert!(message.contains("bad.svg") && message.contains("cannot read the SVG"), "{message}");
 }
+
+/// What a frame left out reaches the renderer's caller (K9): the text of an SVG picture is not drawn, and the next
+/// frame drawn without it has nothing left out.
+#[test]
+fn a_frame_says_what_it_left_out() {
+    const TEXT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><text x="10" y="50">Hi</text></svg>"##;
+    let dir = project("left-out", &[("text.svg", TEXT), ("shape.svg", BLUE)]);
+    let layers = |src: &str| format!(r#"[{{"id": "pic", "type": "image", "src": "{src}"}}]"#);
+    let mut renderer = kinetograph_core::Renderer::new(scene(&dir, 320, 180, &layers("text.svg")).unwrap()).unwrap();
+    renderer.render_frame(0).unwrap();
+    let left = renderer.left_out();
+    assert!(left.approximated.is_empty(), "{left:?}");
+    assert!(left.unsupported.keys().any(|what| what.starts_with("SVG picture text")), "{left:?}");
+    renderer.set_scene(scene(&dir, 320, 180, &layers("shape.svg")).unwrap()).unwrap();
+    renderer.render_frame(0).unwrap();
+    assert!(renderer.left_out().is_empty(), "{:?}", renderer.left_out());
+}

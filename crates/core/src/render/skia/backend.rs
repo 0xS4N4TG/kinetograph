@@ -427,6 +427,17 @@ impl Renderer {
         Ok(self.compositor.from_skia(&sk.targets[current].view, linear))
     }
 
+    /// What the frame Skia drew last did not draw or approximated, the wgpu path's part included (`skia_draw` merges it).
+    pub(in super::super) fn skia_left_out(&self) -> super::super::LeftOut {
+        let kept = |map: &std::collections::BTreeMap<String, u32>| -> std::collections::BTreeMap<String, u32> {
+            map.iter().filter(|(_, n)| **n > 0).map(|(what, n)| (what.clone(), *n)).collect()
+        };
+        self.skia.as_ref().map_or_else(Default::default, |sk| super::super::LeftOut {
+            unsupported: kept(&sk.tr.stats.unsupported),
+            approximated: kept(&sk.tr.stats.approximated),
+        })
+    }
+
     /// Notes the number of the frame `start_frame` is drawing, for `skia_finished`.
     pub(in super::super) fn skia_started(&mut self, frame: u32) {
         if let Some(sk) = &mut self.skia {

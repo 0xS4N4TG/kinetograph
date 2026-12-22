@@ -12,6 +12,7 @@ import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CANVAS_SOURCE, CanvasContext2D, CanvasGradient, CanvasPattern, ImageData, Path2D, GL, GL2, WebGLContext, createGpu, GPU_GLOBALS, pictureOf, type CanvasPicture } from '@kinetographdev/scene';
 import { DOCUMENT_URL, resolveDocumentUrl, resolveProjectFile, resolveCachedRemoteFile, sameOriginPath } from '../environment.js';
+import { BrowserEventTarget, callHandler } from './event-target.js';
 import { netFetch } from './net-store.js';
 import { pendingMediaLoads, reportMediaIssue } from './media.js';
 import { OffscreenCanvasShim, rasterizeCanvas } from './canvas.js';
@@ -124,18 +125,6 @@ function feature(name: string, value: string | undefined): boolean {
     case 'scripting': return value === 'enabled';
     case 'update': return value === 'none';
     default: return false;
-  }
-}
-
-/** A browser ignores a null listener (feature tests pass one); Node's EventTarget prints a warning for it. */
-class BrowserEventTarget extends EventTarget {
-  override addEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: AddEventListenerOptions | boolean): void {
-    if (listener === null || listener === undefined) return;
-    super.addEventListener(type, listener, options);
-  }
-  override removeEventListener(type: string, listener: EventListenerOrEventListenerObject | null, options?: EventListenerOptions | boolean): void {
-    if (listener === null || listener === undefined) return;
-    super.removeEventListener(type, listener, options);
   }
 }
 
@@ -326,13 +315,13 @@ class ImageShim extends BrowserEventTarget {
     this.naturalWidth = size.width;
     this.naturalHeight = size.height;
     this.complete = true;
-    this.onload?.call(this, { type: 'load', target: this });
+    callHandler(this.onload, this, { type: 'load', target: this });
     this.dispatchEvent(new Event('load'));
   }
   private fail(error: Error): void {
     this.failure = error;
     this.complete = true;
-    this.onerror?.call(this, { type: 'error', target: this, message: error.message, error });
+    callHandler(this.onerror, this, { type: 'error', target: this, message: error.message, error });
     this.dispatchEvent(new Event('error'));
   }
   /** The file is read when `src` is set, so it can be drawn before its `load` event, as a decoded one can. */
@@ -465,12 +454,26 @@ export function trackReadback<T>(work: Promise<T>): Promise<T> {
   });
 }
 
+/** The last page `fetch` to be called, settled: the next one's reply waits for it. */
+let fetchTail: Promise<unknown> = Promise.resolve();
+
 function makeFetch(real: typeof fetch): typeof fetch {
   const answer = makeAnswer(real);
   return (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     inFlight++;
+    // Replies (and failures) are delivered in the order the page called `fetch`, not the order the disk finished the
+    // reads: every request starts at once, and each waits for the ones called before it. `XMLHttpRequest` is built on
+    // this `fetch`, so its events keep the order too.
+    const started = answer(input, init);
+    // A failure is held until its turn: it is not an unhandled rejection in the meantime.
+    started.catch(() => undefined);
+    const reply = fetchTail.then(() => started);
+    fetchTail = reply.then(
+      () => undefined,
+      () => undefined,
+    );
     try {
-      return await answer(input, init);
+      return await reply;
     } finally {
       inFlight--;
       loadsDone++;
@@ -754,6 +757,9 @@ export function installDomGlobals(): void {
   for (const [name, value] of Object.entries(dawn === null ? GPU_GLOBALS : dawnGlobals())) define(g, name, value);
   const navigator = (g.navigator ??= {}) as Record<string, unknown>;
   Object.defineProperty(navigator, 'hardwareConcurrency', { value: HARDWARE_CONCURRENCY, configurable: true, enumerable: true });
+  // Node's own `navigator.language` is the machine's locale: en-US, as a page's worker is told (`worker.ts`).
+  Object.defineProperty(navigator, 'language', { value: 'en-US', configurable: true, enumerable: true });
+  Object.defineProperty(navigator, 'languages', { value: Object.freeze(['en-US']), configurable: true, enumerable: true });
   // A camera, a microphone or a screen is not there to capture: the request is refused at once (a page that waits for the
   // stream would hold the frame for ever) and the page is told why, as a browser with no device does.
   if (!('mediaDevices' in navigator)) {

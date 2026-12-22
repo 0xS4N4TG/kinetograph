@@ -425,3 +425,49 @@ fn kept_data_is_bounded_by_bytes_and_video_pictures_by_count() {
     assert!(assets.data(&ids[99]).is_ok());
     assert!(assets.data(&ids[0]).is_err());
 }
+
+/// A picture file per frame (`useImage(staticFile(`seq/${frame}.png`))`): the files of earlier frames are let go.
+#[test]
+fn a_picture_file_per_frame_stays_within_the_budget() {
+    let dir = std::env::temp_dir().join(format!("kinetograph-skia-seq-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shade = |i: usize| (i * 4 + 20) as u8;
+    let mut size = 0;
+    for i in 0..50 {
+        let png = png_of(&[shade(i), 0, 0, 255].repeat(32 * 32), 32, 32);
+        size = size.max(png.len());
+        std::fs::write(dir.join(format!("{i}.png")), png).unwrap();
+    }
+    let mut assets = Assets::default();
+    assets.set_image_budget(size * 8);
+    let frame = |assets: &mut Assets, i: usize| {
+        let nodes = json!([image_node(json!({ "src": format!("{i}.png") }))]);
+        render(32, 32, nodes.as_array().unwrap(), assets, dir.clone()).unwrap()
+    };
+    let mut most = 0;
+    for i in 0..50 {
+        assert_px(&frame(&mut assets, i), 16, 16, [shade(i), 0, 0, 255]);
+        most = most.max(assets.kept_images().0);
+    }
+    // The budget, and the one file that took it past.
+    assert!(
+        most <= size * 9,
+        "{most} bytes of picture files held at once, of {size} each"
+    );
+    assert!(
+        assets.kept_images().1 <= 10,
+        "{} picture files held",
+        assets.kept_images().1
+    );
+    // A file that was let go is read again and draws the same; one drawn every frame is never let go.
+    for i in 0..50 {
+        let nodes = json!([
+            image_node(json!({ "src": "0.png" })),
+            image_node(json!({ "src": format!("{i}.png") }))
+        ]);
+        let out = render(32, 32, nodes.as_array().unwrap(), &mut assets, dir.clone()).unwrap();
+        assert_px(&out, 16, 16, [shade(i), 0, 0, 255]);
+    }
+    assert_px(&frame(&mut assets, 0), 16, 16, [shade(0), 0, 0, 255]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

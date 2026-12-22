@@ -85,6 +85,20 @@ impl Frame {
     }
 }
 
+/// What drawing a frame left out (`unsupported`, which `--strict` fails on) or drew another way (`approximated`, which it
+/// does not): what each was and how many times. A frame's own, whatever was drawn before it; a repeated frame has the frame's it repeats.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    pub unsupported: BTreeMap<String, u32>,
+    pub approximated: BTreeMap<String, u32>,
+}
+
+impl LeftOut {
+    pub fn is_empty(&self) -> bool {
+        self.unsupported.is_empty() && self.approximated.is_empty()
+    }
+}
+
 /// A frame the GPU is still drawing (`Renderer::start_frame`), or one that
 /// is the same as the frame drawn before it and is not drawn (`reuse.rs`).
 pub struct PendingFrame {
@@ -194,6 +208,8 @@ pub struct Renderer {
     pixels: Option<(u64, Vec<u8>)>,
     /// Frames that were repeats of the one before.
     repeats: u64,
+    /// What the last frame drawn left out (`left_out`).
+    left_out: LeftOut,
     /// Above 0 while the children of a fused group are drawn
     /// (`draw_fused_group`): what they wait to be blended stays together.
     group_depth: u32,
@@ -265,6 +281,7 @@ impl Renderer {
             repeat_of: None,
             pixels: None,
             repeats: 0,
+            left_out: LeftOut::default(),
             group_depth: 0,
             skia: None,
             skia_inner: None,
@@ -513,6 +530,12 @@ impl Renderer {
         self.repeats
     }
 
+    /// What the frame started last left out or approximated: read it after `start_frame` or `render_frame`, before
+    /// the next frame is started. A frame not drawn because it repeats the one before has that frame's.
+    pub fn left_out(&self) -> &LeftOut {
+        &self.left_out
+    }
+
     pub fn render_frame(&mut self, frame: u32) -> Result<Frame> {
         static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let first = trace::first(&FIRST);
@@ -700,6 +723,7 @@ impl Renderer {
         self.cache.begin_frame();
         self.compositor.begin_frame();
         let canvas = self.skia_canvas(scene)?;
+        self.left_out = self.skia_left_out();
         // What this frame did not draw, the next probably will not either.
         for tex in self.cache.end_frame() {
             self.compositor.release(tex);
@@ -2414,6 +2438,36 @@ fn canvas_layer(id: &str, size: (f64, f64), ops: &std::sync::Arc<Vec<canvas::Can
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A card displaced by noise of `seed`, as a page whose `feTurbulence` seed follows the frame sends it.
+    fn displaced(seed: usize) -> Scene {
+        let json = format!(
+            r##"{{"width": 64, "height": 64, "fps": 30, "durationInFrames": 1, "background": "#1b1e26",
+                "layers": [{{"id": "card", "type": "shape", "fill": "#f2ead8", "transform": {{"x": 12, "y": 12}},
+                    "shape": {{"kind": "rect", "width": 40, "height": 40}},
+                    "effects": [{{"type": "displace", "scale": 14,
+                        "turbulence": {{"type": "fractalNoise", "baseFrequency": 0.045, "numOctaves": 3, "seed": {seed}}}}}]}}]}}"##
+        );
+        Scene::from_json(&json, std::path::PathBuf::new()).unwrap()
+    }
+
+    #[test]
+    fn a_seed_per_frame_keeps_a_bounded_number_of_turbulence_tables() {
+        let mut renderer = Renderer::new(displaced(1)).unwrap();
+        let first = renderer.render_frame(0).unwrap();
+        assert_eq!(renderer.compositor.turbulence_table_count(), 1, "the displacement did not draw with the tables");
+        let mut most = 0;
+        for seed in 2..=1000 {
+            renderer.set_scene(displaced(seed)).unwrap();
+            renderer.render_frame(0).unwrap();
+            most = most.max(renderer.compositor.turbulence_table_count());
+        }
+        assert!(most <= 65, "{most} seeds' tables held at once over 1000 frames");
+        // Tables that were dropped are made again, and draw the same.
+        renderer.set_scene(displaced(1)).unwrap();
+        assert_eq!(renderer.render_frame(0).unwrap().rgba, first.rgba);
+    }
+
     #[test]
     fn only_a_sweep_and_a_corner_pin_need_the_layer_box() {
         let dots = |order| {

@@ -50,7 +50,7 @@ export const OUTPUT_OPTION: OptionSpec = { name: 'output', short: 'o', type: 'st
 export const STRICT_OPTION: OptionSpec = {
   name: 'strict',
   type: 'boolean',
-  description: 'Fail on a frame holding content the engine cannot draw (Remotion compat), instead of drawing it without and warning',
+  description: 'Fail on a frame holding content the engine cannot draw (Remotion compat), instead of drawing it without and warning; what the renderer only approximates is a warning still',
 };
 
 export { PREFERRED_EFFECT_BACKEND_OPTION };

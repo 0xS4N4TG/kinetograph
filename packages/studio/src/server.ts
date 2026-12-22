@@ -159,6 +159,8 @@ export async function startStudio(options: StudioOptions): Promise<StudioServer>
   // Whoever reaches the agent can have it edit files and run tools, so: a secret in the URL the studio opens, the same
   // origin, one window that owns the conversation, and no agent at all on an address other computers can reach.
   const token = randomBytes(32).toString('hex');
+  // Names this launch in the cache tag of a thumbnail (GET /api/thumbnail).
+  const launch = randomBytes(8).toString('hex');
   // The agent's MCP server gets its own secret, good for the live-props routes only: not the window's channel (/ws, the agent routes).
   const agentToken = randomBytes(32).toString('hex');
   const agentOff =
@@ -738,15 +740,23 @@ export async function startStudio(options: StudioOptions): Promise<StudioServer>
         props: queryProps(q.get('props')),
       });
       const asked = number(q.get('build'));
+      // The address names the build (`build`), and build ids start at 1 again in every studio, so the address alone
+      // does not name the picture: the tag adds this launch. The browser keeps the picture and asks with the tag each
+      // time; the same launch and build answers "unchanged" without drawing.
+      const tagOf = (build: number) => `"${launch}-${build}"`;
+      if (asked === project.buildId && req.headers['if-none-match'] === tagOf(project.buildId)) {
+        res.writeHead(304, { ETag: tagOf(project.buildId), 'Cache-Control': 'private, no-cache' });
+        return void res.end();
+      }
       const { image, build } = await thumbnail(params, (listen) => res.once('close', listen));
       if (res.destroyed) return;
       res.writeHead(200, {
         'Content-Type': 'image/jpeg',
         'Content-Length': image.length,
         'X-Build': String(build),
-        // The address names the build (`build`): when the picture is of that build it never changes; one of another
-        // build (the project was rebuilt meanwhile, or no build was named) is not kept by the browser.
-        'Cache-Control': asked === build ? 'private, max-age=31536000, immutable' : 'no-store',
+        // A picture of another build than the one asked for (the project was rebuilt meanwhile, or no build was
+        // named) is not kept by the browser.
+        ...(asked === build ? { ETag: tagOf(build), 'Cache-Control': 'private, no-cache' } : { 'Cache-Control': 'no-store' }),
       });
       return void res.end(Buffer.from(image.buffer, image.byteOffset, image.byteLength));
     }

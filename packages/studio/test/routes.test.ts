@@ -43,14 +43,37 @@ describe('project and compositions', () => {
 });
 
 describe('GET /api/thumbnail', () => {
-  it('draws a small JPEG of the frame once and keeps it, with an address that never changes', async () => {
+  it('a studio started later does not let the browser keep an earlier studio\'s thumbnail', async () => {
+    // Two launches on one address, as `kinetograph studio` on port 3000 twice: both are at build 1, so the address of
+    // a thumbnail is the same in both, and the pictures are not.
+    const path = '/api/thumbnail?comp=Main&frame=12&height=18&build=1';
+    const first = await start(writeProject('Main').entry, { props: { project: 'first' } });
+    const one = await api(first, path);
+    expect(JSON.parse(text(one.body)).props.project).toBe('first');
+    const second = await start(writeProject('Main').entry, { props: { project: 'second' } });
+    // What a browser that kept the first picture does: nothing at all when it was told `immutable`, else it asks with
+    // the tag it was given.
+    expect(one.headers.get('cache-control')).not.toContain('immutable');
+    expect(one.headers.get('cache-control')).not.toContain('max-age');
+    const two = await api(second, path, { headers: { 'If-None-Match': one.headers.get('etag') ?? '' } });
+    expect(two.status).toBe(200);
+    expect(JSON.parse(text(two.body)).props.project).toBe('second');
+    expect(two.headers.get('etag')).not.toBe(one.headers.get('etag'));
+  });
+
+  it('draws a small JPEG of the frame once and keeps it, and answers "unchanged" to the tag it gave', async () => {
     const drawn = async () => (await api(studio, '/api/thumbnail/stats')).json.drawn as number;
     const before = await drawn();
     const r = await frameJson('/api/thumbnail?comp=Main&frame=12&height=18&build=1');
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toBe('image/jpeg');
-    expect(r.headers.get('cache-control')).toContain('immutable');
+    // Kept by the browser, but asked about every time: build ids start at 1 again in every studio.
+    expect(r.headers.get('cache-control')).toBe('private, no-cache');
     expect(r.headers.get('x-build')).toBe('1');
+    const etag = r.headers.get('etag')!;
+    const again = await api(studio, '/api/thumbnail?comp=Main&frame=12&height=18&build=1', { headers: { 'If-None-Match': etag } });
+    expect(again.status).toBe(304);
+    expect(again.body.length).toBe(0);
     // Asked for another build than the one drawn: answered, not kept by the browser.
     const other = await frameJson('/api/thumbnail?comp=Main&frame=12&height=18&build=7');
     expect(other.headers.get('cache-control')).toBe('no-store');
