@@ -385,7 +385,7 @@ let workletUrl: string | undefined;
 let realTimerUsers = 0;
 let replacedTimer: typeof setTimeout | undefined;
 
-function useRealTimer(): () => void {
+export function useRealTimer(): () => void {
   const g = globalThis as { setTimeout: typeof setTimeout };
   if (realTimerUsers++ === 0) {
     replacedTimer = g.setTimeout;
