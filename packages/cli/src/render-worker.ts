@@ -2,6 +2,7 @@
 // runs its JS for the chunks of frames it is given, draws them with a renderer of its own and posts the pixels back.
 
 import { parentPort, threadId, workerData } from 'node:worker_threads';
+import { setDawnStarter } from '@kinetographdev/compat/shim';
 import type { ArtifactRecord } from '@kinetographdev/core';
 import type { SceneJson, Unsupported, AudioClipJson, PageAudioOp } from '@kinetographdev/scene';
 import { setPreferredEffectBackend } from './effects.js';
@@ -13,6 +14,7 @@ import { ProfileLog, now, profiling, takeAddon, takeJs } from './profile.js';
 import { scaleScene } from './scenes.js';
 import { openSource, type FrameOutput, type WorkerSpec } from './source.js';
 import { nowMs } from './time.js';
+import { whileKept, type WorkerGate } from './worker-gate.js';
 
 /** What a worker is started with: enough to open the project and make its renderer before the render says what to draw. */
 export interface WorkerStart {
@@ -69,7 +71,8 @@ export type FromWorker =
 const port = parentPort!;
 const post = (message: FromWorker, transfer: ArrayBuffer[] = []): void => port.postMessage(message, transfer);
 
-const { spec, devReact, preferredEffectBackend } = workerData as WorkerStart;
+const { spec, devReact, preferredEffectBackend, gate } = workerData as WorkerStart & { gate: WorkerGate };
+setDawnStarter((start) => whileKept(gate, start, () => process.exit()));
 setPreferredEffectBackend(preferredEffectBackend);
 // React reads this when the bundle imports it, which `openSource` below does.
 process.env.NODE_ENV = devReact ? 'development' : 'production';

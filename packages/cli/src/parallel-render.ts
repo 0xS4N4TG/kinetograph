@@ -12,6 +12,7 @@ import { ProfileLog, now, profiling, stage } from './profile.js';
 import type { FromWorker, ToWorker, WorkerInit, WorkerStart } from './render-worker.js';
 import type { WorkerSpec } from './source.js';
 import { nowMs } from './time.js';
+import { stopWorker, workerGate, type WorkerGate } from './worker-gate.js';
 
 /**
  * Frames in a chunk: the unit a worker takes. A worker keeps the composition's state, its video decoders and its layer
@@ -59,6 +60,7 @@ export function gpuBound(gpuWaitMs: number, busyMs: number): boolean {
 /** A worker thread and what it said before the render took it (a `WorkerPool`'s), handed on when it is taken. */
 interface Started {
   worker: Worker;
+  gate: WorkerGate;
   early: ((on: WorkerEvents) => void)[];
   on?: WorkerEvents;
 }
@@ -72,7 +74,8 @@ interface WorkerEvents {
 function startWorker(start: WorkerStart): Started {
   // A worker thread takes the process's time zone as it is when the thread starts, and cannot change it: UTC first.
   pinTimeZone();
-  const started: Started = { worker: new Worker(new URL('./render-worker-entry.js', import.meta.url), { workerData: start }), early: [] };
+  const gate = workerGate();
+  const started: Started = { worker: new Worker(new URL('./render-worker-entry.js', import.meta.url), { workerData: { ...start, gate } }), gate, early: [] };
   const route = (event: (on: WorkerEvents) => void): void => {
     if (started.on) event(started.on);
     else started.early.push(event);
@@ -118,7 +121,7 @@ export class WorkerPool {
   }
 
   dispose(): void {
-    for (const started of this.started.splice(0)) void started.worker.terminate();
+    for (const { worker, gate } of this.started.splice(0)) void stopWorker(worker, gate);
   }
 }
 
@@ -268,7 +271,7 @@ export async function renderInParallel(options: ParallelOptions): Promise<Artifa
         log.add({ kind: 'main', pushYuv: pushMs, wall: now() - started });
         log.flush();
       }
-      for (const worker of pool) void worker.terminate();
+      for (const { worker, gate } of all) void stopWorker(worker, gate);
       if (error === undefined) resolve([...artifacts.values()]);
       else reject(error);
     };

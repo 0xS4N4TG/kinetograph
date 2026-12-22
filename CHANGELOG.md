@@ -11,6 +11,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ### Fixed
 
+- A short render no longer ends now and then with `FATAL ERROR: Error::ThrowAsJavaScriptException napi_throw`: a render worker that is not needed is stopped only after it has started WebGPU, not in the middle of it.
 - A page handler that throws in an image's `onload` or `onerror`, a `<video>` or `<audio>` event, an `XMLHttpRequest` listener, a Web Animation's `finish`, `remove` or `cancel` event, or a `document` or `window` listener is reported as a page error (`Uncaught ...`) and the render goes on; it used to end the process.
 - Page `fetch` and `XMLHttpRequest` replies arrive in the order the page asked for them, not the order the disk finished the reads, so a page that appends per reply lays out the same on every run and worker.
 - A frame waits while a worker awaits `WebAssembly.compile` or `instantiate` (three.js's `DRACOLoader`) or a `crypto.subtle` call, so the first frames are no longer read before the worker's reply.
