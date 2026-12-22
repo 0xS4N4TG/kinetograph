@@ -9,7 +9,7 @@ import { buildIslandRequest, type IslandRequestJson } from '../request/build.js'
 import { isDomElement } from '../request/tags.js';
 import type { LayoutProbe } from '../shim/probes.js';
 import type { DomNode, IslandContext, IslandResult } from '../types.js';
-import { fillNatives, nativeSize, overlaysSiblings } from './native.js';
+import { fillNatives, laidOutAsImg, nativeSize, overlaysSiblings } from './native.js';
 import { historyFor, isWarming, noteTransitions, recordIsland } from './history.js';
 import { islandMoves } from './moving.js';
 import { lap, stamp } from '../profile.js';
@@ -174,6 +174,7 @@ export function requestFor(root: Extract<DomNode, { kind: 'element' }>, context:
     stylesheets,
     nativeSize,
     nativeOverlay: overlaysSiblings,
+    nativeImg: laidOutAsImg,
     readStylesheet: (href) => {
       const css = readLocalStylesheet(href);
       if (css !== null) noteStylesheet(css);

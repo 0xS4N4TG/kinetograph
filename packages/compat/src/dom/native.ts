@@ -66,6 +66,14 @@ export function overlaysSiblings(node: ElementNode): boolean {
   }
 }
 
+/**
+ * Whether the element's box is laid out as an `img`: an `<Img>` whose size is known, which is one in Remotion. A
+ * native `<Image>` is a block of its size.
+ */
+export function laidOutAsImg(node: ElementNode): boolean {
+  return node.type === 'kg-image' && node.props.domImg === true;
+}
+
 function textSize(node: ElementNode): { width: number; height: number } {
   const props = node.props;
   const text = node.children.map((c) => (c.kind === 'text' ? c.text : '')).join('');

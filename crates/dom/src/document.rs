@@ -42,6 +42,9 @@ use crate::ua;
 
 /// The attribute every element of the island carries: its host-tree path.
 pub const PATH_ATTR: &str = "data-kg-path";
+
+/// Marks the placeholder box of a native element, whatever its tag.
+pub const NATIVE_ATTR: &str = "data-kg-native";
 /// The attribute of the island's containing box.
 pub const ISLAND_ATTR: &str = "data-kg-island";
 
@@ -807,13 +810,14 @@ fn diff(
             width,
             height,
             overlay,
+            img,
         } => {
             node.data
-                .is_element_with_tag_name(&LocalName::from("kg-native"))
+                .is_element_with_tag_name(&LocalName::from(native_tag(*img)))
                 && (matches!(
                     built,
-                    Some(DomNode::Native { path: p, width: w, height: h, overlay: o })
-                        if p == path && w == width && h == height && o == overlay
+                    Some(DomNode::Native { path: p, width: w, height: h, overlay: o, img: i })
+                        if p == path && w == width && h == height && o == overlay && i == img
                 ) || diff_attrs(
                     node,
                     native_attributes(path, *width, *height, *overlay),
@@ -1222,6 +1226,12 @@ fn element_attributes(
     list
 }
 
+/// The tag of a native element's placeholder box: an `<Img>`'s is an `img` (without a `src`: the TS side draws it), so
+/// CSS lays it out as one.
+fn native_tag(img: bool) -> &'static str {
+    if img { "img" } else { "kg-native" }
+}
+
 /// The attributes of a native element's placeholder box.
 fn native_attributes(
     path: &str,
@@ -1237,7 +1247,11 @@ fn native_attributes(
     if overlay {
         style.push_str("; position: absolute; left: 0; top: 0");
     }
-    vec![attr(PATH_ATTR, path), attr("style", &style)]
+    vec![
+        attr(PATH_ATTR, path),
+        attr(NATIVE_ATTR, ""),
+        attr("style", &style),
+    ]
 }
 
 fn build_node(
@@ -1253,10 +1267,11 @@ fn build_node(
             width,
             height,
             overlay,
+            img,
         } => {
             let id = element(
                 m,
-                "kg-native",
+                native_tag(*img),
                 false,
                 native_attributes(path, *width, *height, *overlay),
             );

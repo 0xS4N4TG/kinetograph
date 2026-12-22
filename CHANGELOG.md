@@ -42,6 +42,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 - A native `<Img>`, shape, canvas, video or 3D scene inside a DOM element keeps its place when an element around it has a `z-index`, `isolation`, `will-change` or a transform that comes to nothing (`translateY(0px)`, `scale(1)`) (#218).
 
+### Fixed
+
+- An `<Img>` with only a size among DOM elements is laid out as an `img`: `text-align` moves it, images sit side by side and beside text, and its line has room for the descent (#220).
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

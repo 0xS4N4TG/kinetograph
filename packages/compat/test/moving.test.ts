@@ -54,6 +54,13 @@ describe('islandMoves', () => {
     expect(moves('.y { color: red; --transition: 1s; }', ['y'])).toBe(false);
   });
 
+  it('takes the box of an <Img> for an img', () => {
+    const root = tree([]) as Extract<RequestNode, { kind: 'element' }>;
+    const native = (img?: true): RequestNode => ({ ...root, children: [{ kind: 'native', path: '$0.0', ...(img ? { img } : {}) }] });
+    expect(islandMoves(['img { transition: opacity 1s }'], [native(true)])).toBe(true);
+    expect(islandMoves(['img { transition: opacity 1s }'], [native()])).toBe(false);
+  });
+
   it('counts what it does not follow as moving', () => {
     expect(moves(':is(.q) { transition: opacity 1s }', [])).toBe(true);
     expect(moves('[data-x] { transition: opacity 1s }', [])).toBe(true);
