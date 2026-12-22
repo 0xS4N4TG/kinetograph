@@ -38,6 +38,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 - An element with `overflow: hidden` (or `clip`, `auto`, `scroll`) draws its own `outline` (#219).
 
+### Fixed
+
+- A native `<Img>`, shape, canvas, video or 3D scene inside a DOM element keeps its place when an element around it has a `z-index`, `isolation`, `will-change` or a transform that comes to nothing (`translateY(0px)`, `scale(1)`) (#218).
+
 ## 0.4.0 (2026-12-13)
 
 ### Added

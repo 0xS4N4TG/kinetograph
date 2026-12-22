@@ -2,9 +2,9 @@
 //! what a layer can say itself: fewer layers for the compositor, the same
 //! picture.
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
-use super::util::num;
+use super::util::{num, shift};
 
 /// Optimises a layer list.
 pub fn optimize(layers: Vec<Value>) -> Vec<Value> {
@@ -71,15 +71,8 @@ fn flatten_group(layer: &mut Value, keep: bool) -> Option<Vec<Value>> {
     let Some(Value::Array(mut children)) = layer.get_mut("children").map(Value::take) else {
         return None;
     };
-    if gx != 0.0 || gy != 0.0 {
-        for c in &mut children {
-            let mut t = c.get("transform").cloned().unwrap_or_else(|| json!({}));
-            let at = |k: &str| t.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-            let (x, y) = (at("x") + gx, at("y") + gy);
-            t["x"] = num(x);
-            t["y"] = num(y);
-            c["transform"] = t;
-        }
+    for c in &mut children {
+        shift(c, gx, gy);
     }
     Some(children)
 }
@@ -266,6 +259,8 @@ fn merge_single_child(group: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -351,6 +346,18 @@ mod tests {
         // The inner group moved by 1 and then both by 10, 20.
         assert_eq!(at(2), (Some(11.0), Some(20.0)));
         assert_eq!(at(3), (Some(11.0), Some(20.0)));
+    }
+
+    #[test]
+    fn a_native_placeholder_is_moved_by_its_own_place() {
+        let native = json!({ "type": "native", "path": "$0.1", "x": 3, "y": 4, "width": 10, "height": 10 });
+        let out = optimize(vec![
+            json!({ "id": "g", "type": "group", "transform": {"x": 10, "y": 20}, "children": [rect("a"), native] }),
+        ]);
+        assert_eq!(
+            out[1],
+            json!({ "type": "native", "path": "$0.1", "x": 13, "y": 24, "width": 10, "height": 10 })
+        );
     }
 
     #[test]
