@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { clampPcm, hasAudibleClip, hasOnFrame, joinClips, renderAudio } from '@kinetographdev/audio';
 import { resolveSoundSource } from '@kinetographdev/core/sound-source';
@@ -7,7 +7,7 @@ import type { ArtifactRecord } from '@kinetographdev/core';
 import type { AudioClipJson, PageAudioOp, SceneJson, Unsupported } from '@kinetographdev/scene';
 import { CHUNK_FRAMES, renderInParallel, type WorkerPool } from './parallel-render.js';
 import { ProfileLog, now, profiling, stage, takeAddon, takeJs, writeShared } from './profile.js';
-import { LeftOutCollector, strictError, type CompatReport } from './compat-report.js';
+import { LeftOutCollector, strictError, takeRendererLeftOut, type CompatReport } from './compat-report.js';
 import { CliError } from './errors.js';
 import { usesGpuYuv } from './gpu-yuv.js';
 import { encodeFrame, sequenceFileName, type ImageFormat } from './image-sequence.js';
@@ -164,9 +164,11 @@ async function renderSequence(
       if (options.shouldCancel?.()) throw new CliError('CANCELLED', 'the render was cancelled');
       const frame = first + index;
       const out = await source.frame(frame);
-      onFrame(frame, out.audio, out.unsupported ?? []);
       const sceneJson = scale !== 1 ? JSON.stringify(scaleScene(JSON.parse(out.sceneJson) as SceneJson, scale)) : out.sceneJson;
-      write(frame, encodeFrame(renderer, format, sceneJson, frame, source.baseDir));
+      const bytes = encodeFrame(renderer, format, sceneJson, frame, source.baseDir);
+      // With what the renderer could not draw, which is known only once it has drawn.
+      onFrame(frame, out.audio, [...(out.unsupported ?? []), ...(takeRendererLeftOut(renderer).get(frame) ?? [])]);
+      write(frame, bytes);
       pushed(index);
     }
     artifactRecords = source.artifacts?.() ?? [];
@@ -273,6 +275,13 @@ export async function renderSource(
       leftOut.add(frame, unsupported);
     };
     const pushed = (index: number): void => options.onFrame?.(index + 1, total);
+    // What the renderer could not draw in the frames this thread pushed: known once the writer's thread has drawn them.
+    const rendererLeftOut = (): void => {
+      for (const [frame, left] of takeRendererLeftOut(renderer)) {
+        if (options.strict) throw strictError(frame, left);
+        leftOut.add(frame, left);
+      }
+    };
     // Frames the workers drew; this thread draws the rest (all of them without workers).
     let drawn = 0;
     if (parallel && source.worker) {
@@ -302,6 +311,8 @@ export async function renderSource(
       });
     }
     if (drawn < total) {
+      // What an earlier still or render left behind is not this render's.
+      renderer.takeLeftOut();
       const log = profiling ? new ProfileLog(true) : undefined;
       for (let index = drawn; index < total; index++) {
         if (options.shouldCancel?.()) throw new CliError('CANCELLED', 'the render was cancelled');
@@ -312,6 +323,7 @@ export async function renderSource(
         onFrame(frame, out.audio, out.unsupported ?? [], out.pageAudio);
         const sceneJson = scale !== 1 ? JSON.stringify(scaleScene(JSON.parse(out.sceneJson) as SceneJson, scale)) : out.sceneJson;
         writer.pushFrame(sceneJson, frame, source.baseDir);
+        rendererLeftOut();
         if (log) {
           const t2 = now();
           log.add({ f: frame, t0, t1, t2, js: out.jsMs, stringify: out.stringifyMs, push: t2 - t1, ...takeJs(), ...takeAddon() });
@@ -336,6 +348,14 @@ export async function renderSource(
       summary = writer.finish(pcm);
     } else {
       summary = writer.finish();
+    }
+    try {
+      // The last frames queued were drawn by `finish`.
+      rendererLeftOut();
+    } catch (error) {
+      // --strict: the video is whole by now, and is not kept.
+      rmSync(options.output, { force: true });
+      throw error;
     }
     if (gpuYuv) renderer.setYuv420(false);
     stage('writer.finish done');

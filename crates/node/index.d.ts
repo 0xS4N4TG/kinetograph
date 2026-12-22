@@ -56,6 +56,13 @@ export declare class Renderer {
    */
   takeGpuWaitMs(): number
   /**
+   * What the frames drawn since the last call left out or approximated, emptied: one entry for each frame
+   * that did, by frame number, whichever call drew it (`still`, `preview`, `rgba`, `startFrame`, a video's
+   * `pushFrame`). A frame's entry is there once the call that draws it has returned (`finishFrame` for
+   * `startFrame`; `finish` for the last frames `pushFrame` queued). A frame's own, whatever was drawn before.
+   */
+  takeLeftOut(): Array<FrameLeftOut>
+  /**
    * Makes the next frame `startFrame` begins be drawn, whatever the frame
    * before it was: a frame is only taken from a frame started after this.
    * A render worker calls it at the start of each run of frames.
@@ -199,6 +206,15 @@ export interface ExportPlan {
   convertFormat: string
   /** `aac`, `opus` or `pcm`; absent for a GIF. */
   audioCodec?: string
+}
+
+/** What one frame's drawing left out or approximated (`Renderer.takeLeftOut`). */
+export interface FrameLeftOut {
+  frame: number
+  /** What was not drawn: "SVG picture (the file cannot be read)", "video layer (decode failed)", ... */
+  unsupported: Array<string>
+  /** What was drawn another way than asked: "SVG picture text (left out: ...)", ... */
+  approximated: Array<string>
 }
 
 /**

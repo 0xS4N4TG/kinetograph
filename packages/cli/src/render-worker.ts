@@ -6,6 +6,7 @@ import type { ArtifactRecord } from '@kinetographdev/core';
 import type { SceneJson, Unsupported, AudioClipJson, PageAudioOp } from '@kinetographdev/scene';
 import { setPreferredEffectBackend } from './effects.js';
 import { usesGpuYuv } from './gpu-yuv.js';
+import { takeRendererLeftOut } from './compat-report.js';
 import { encodeFrame, type ImageFormat } from './image-sequence.js';
 import { native } from './native.js';
 import { ProfileLog, now, profiling, takeAddon, takeJs } from './profile.js';
@@ -128,6 +129,14 @@ try {
     let started: { index: number; out: FrameOutput; row?: Record<string, number> } | undefined;
     // The converted pixels of the frame before in this chunk, for a frame that repeats it.
     let last: Buffer | undefined;
+    // What the renderer left out of the frames it has started, by frame number, until each is posted.
+    const rendererLeft = new Map<number, Unsupported[]>();
+    const leftOutOf = (frame: number, page: Unsupported[] | undefined): Unsupported[] => {
+      for (const [at, items] of takeRendererLeftOut(renderer)) rendererLeft.set(at, items);
+      const left = rendererLeft.get(frame) ?? [];
+      rendererLeft.delete(frame);
+      return [...(page ?? []), ...left];
+    };
     // A copy, because it is moved to the main thread: the addon's buffer cannot be transferred.
     const copy = (bytes: Uint8Array): ArrayBuffer => {
       const out = new ArrayBuffer(bytes.byteLength);
@@ -165,7 +174,7 @@ try {
       mark = at;
       const waited = renderer.takeGpuWaitMs();
       const gpuWaitMs = busyMs > 0 ? waited : 0;
-      post({ type: 'frame', frame: index, data, audio: out.audio, pageAudio: out.pageAudio ?? [], unsupported: out.unsupported ?? [], repeated: drawn.repeated, busyMs, gpuWaitMs }, [data]);
+      post({ type: 'frame', frame: index, data, audio: out.audio, pageAudio: out.pageAudio ?? [], unsupported: leftOutOf(origin + index * step, out.unsupported), repeated: drawn.repeated, busyMs, gpuWaitMs }, [data]);
       if (log && row) {
         const t3 = now();
         log.add({ ...row, finish: t1 - t0, yuv: t2 - t1, post: t3 - t2, t3, ...takeAddon() });
@@ -191,7 +200,7 @@ try {
       if (sequence) {
         // An image file per frame is drawn and encoded whole here, with no frame in flight.
         const data = copy(atFrame(frame, () => encodeFrame(renderer, sequence, sceneJson, frame, source.baseDir)));
-        post({ type: 'frame', frame: index, data, audio: out.audio, pageAudio: out.pageAudio ?? [], unsupported: out.unsupported ?? [], repeated: false, busyMs: 0, gpuWaitMs: 0 }, [data]);
+        post({ type: 'frame', frame: index, data, audio: out.audio, pageAudio: out.pageAudio ?? [], unsupported: leftOutOf(frame, out.unsupported), repeated: false, busyMs: 0, gpuWaitMs: 0 }, [data]);
         continue;
       }
       // The frame before is collected first: its start ran on the addon's own thread while this frame's JS did, and

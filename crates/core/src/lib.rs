@@ -58,5 +58,5 @@ pub mod webgpu;
 mod tests;
 
 pub use error::{Error, Result};
-pub use render::{Frame, PendingFrame, Renderer, Timings, render_still};
+pub use render::{Frame, LeftOut, PendingFrame, Renderer, Timings, render_still};
 pub use scene::Scene;

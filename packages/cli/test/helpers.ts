@@ -112,6 +112,10 @@ export function fakeNative(overrides: Partial<Record<string, unknown>> = {}): { 
     takeGpuWaitMs(): number {
       return 0;
     }
+    /** The fake draws everything it is given. */
+    takeLeftOut(): [] {
+      return [];
+    }
     render(scene: string, output: string, options: unknown) {
       calls.render.push({ scene: JSON.parse(scene), output, options });
       return summary(output);
