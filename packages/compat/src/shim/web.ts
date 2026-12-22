@@ -454,12 +454,26 @@ export function trackReadback<T>(work: Promise<T>): Promise<T> {
   });
 }
 
+/** The last page `fetch` to be called, settled: the next one's reply waits for it. */
+let fetchTail: Promise<unknown> = Promise.resolve();
+
 function makeFetch(real: typeof fetch): typeof fetch {
   const answer = makeAnswer(real);
   return (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     inFlight++;
+    // Replies (and failures) are delivered in the order the page called `fetch`, not the order the disk finished the
+    // reads: every request starts at once, and each waits for the ones called before it. `XMLHttpRequest` is built on
+    // this `fetch`, so its events keep the order too.
+    const started = answer(input, init);
+    // A failure is held until its turn: it is not an unhandled rejection in the meantime.
+    started.catch(() => undefined);
+    const reply = fetchTail.then(() => started);
+    fetchTail = reply.then(
+      () => undefined,
+      () => undefined,
+    );
     try {
-      return await answer(input, init);
+      return await reply;
     } finally {
       inFlight--;
       loadsDone++;

@@ -8,6 +8,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 ### Fixed
 
 - A page handler that throws in an image's `onload` or `onerror`, a `<video>` or `<audio>` event, an `XMLHttpRequest` listener or a `document` or `window` listener is reported as a page error (`Uncaught ...`) and the render goes on; it used to end the process.
+- Page `fetch` and `XMLHttpRequest` replies arrive in the order the page asked for them, not the order the disk finished the reads, so a page that appends per reply lays out the same on every run and worker.
 
 ## 0.4.0 (2026-12-13)
 
