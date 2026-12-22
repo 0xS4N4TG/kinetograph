@@ -3,6 +3,7 @@
 // that follow still arrive. Left to Node it is an uncaught exception, which ends the render process.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setDomAddon } from '../src/addon.js';
+import { resetAnimations, setAnimationClock, tickAnimations } from '../src/shim/animations.js';
 import { domElementFor, setProjectFileResolver } from '../src/shim/element.js';
 import { resetMedia, setMediaClock, takeMediaIssues } from '../src/shim/media.js';
 import { createHostElement } from '../src/shim/tree.js';
@@ -114,5 +115,31 @@ describe('a handler that throws', () => {
     });
     expect(uncaught).toEqual([]);
     expect(messages()).toEqual(['Uncaught Error: boom']);
+  });
+
+  it('on a Web Animation: finish, remove and cancel are reported, and the tick and the other handlers go on', () => {
+    let now = 0;
+    setAnimationClock(() => now);
+    resetAnimations();
+    const after: string[] = [];
+    const el = domElementFor(createHostElement('div')) as any;
+    const move = (to: string): any => el.animate({ transform: ['none', to] }, { duration: 50, fill: 'forwards' });
+    const under = move('translateX(1px)');
+    const over = move('translateX(2px)');
+    under.onfinish = boom;
+    under.addEventListener('finish', () => after.push('finish'));
+    under.onremove = boom;
+    under.addEventListener('remove', () => after.push('remove'));
+    over.addEventListener('finish', { handleEvent: boom });
+    over.oncancel = boom;
+    over.addEventListener('cancel', () => after.push('cancel'));
+    for (now of [0, 100, 200]) expect(() => tickAnimations()).not.toThrow();
+    over.finished.catch(() => undefined);
+    over.cancel();
+    expect(() => tickAnimations()).not.toThrow();
+    resetAnimations();
+    expect(under.replaceState).toBe('removed');
+    expect(after).toEqual(['finish', 'remove', 'cancel']);
+    expect(messages()).toEqual(Array(4).fill('Uncaught Error: boom'));
   });
 });

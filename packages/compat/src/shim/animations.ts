@@ -11,6 +11,7 @@
 import { cssPropertyName } from '../request/style.js';
 import { parseEasing, type Easing } from './easing.js';
 import { compositeValue, interpolateValue } from './css-interpolate.js';
+import { callHandler } from './event-target.js';
 import { isConnectedHost, readbackOfHost } from './tree.js';
 import { overlayOf, setAnimatedStyleSource, type HostElement } from './host.js';
 
@@ -754,12 +755,9 @@ export class AnimationShim {
   }
   dispatchEvent(event: AnimationPlaybackEventShim): boolean {
     event.target = event.currentTarget = this;
-    const handler = (this as unknown as Record<string, unknown>)[`on${event.type}`];
-    if (typeof handler === 'function') handler.call(this, event);
-    for (const listener of [...(this.listeners.get(event.type) ?? [])]) {
-      if (typeof listener === 'function') listener.call(this, event);
-      else listener.handleEvent(event);
-    }
+    // A handler that throws is reported, as a browser does, and the rest run.
+    callHandler((this as unknown as Record<string, unknown>)[`on${event.type}`], this, event);
+    for (const listener of [...(this.listeners.get(event.type) ?? [])]) callHandler(listener, this, event);
     return true;
   }
 
