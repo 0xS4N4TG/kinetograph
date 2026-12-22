@@ -30,6 +30,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - The RN-Skia addon keeps picture files up to 256 MB between frames, past it only those the last frame drew, so a `useImage` picture per frame no longer piles up in each worker.
 - The inline SVG paint cache is bounded by bytes (64 MB a thread), keeping only the last frame's paints past it, so an SVG that changes every frame no longer holds several GB per worker.
 - libx264 and libx265 encode at a fixed thread count, and the external ffmpeg gets it as `-threads`, so the encoded video no longer depends on the machine's core count.
+- RN-Skia `<Text>`, `<TextPath>` and `<Paragraph>` draw unhinted glyphs with linear metrics, as the main painter does, so glyphs and line breaks no longer differ between operating systems.
 
 ## 0.4.0 (2026-12-13)
 

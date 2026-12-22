@@ -13,7 +13,8 @@ use skia_safe::textlayout::{
 };
 use skia_safe::textlayout::{Paragraph, RectHeightStyle, RectWidthStyle};
 use skia_safe::{
-    Canvas, Font, FontMgr, FontStyle, Paint, Point, RSXform, TextBlob, Typeface,
+    Canvas, Font, FontHinting, FontMgr, FontStyle, Paint, Point, RSXform, TextBlob, Typeface,
+    font::Edging,
     font_style::{Slant, Weight, Width},
 };
 
@@ -48,7 +49,13 @@ fn font_in(assets: &mut Assets, base: &FsPath, v: &Value) -> Result<Font, Error>
     if let Some(skew) = p.f32("skewX")? {
         font.set_skew_x(skew);
     }
+    // As the main painter's text (`kinetograph-core`'s `text_font`): glyphs at fractions of a pixel, and no hinting
+    // and linear metrics, so a glyph's shape and advance are the font file's own on every platform. With Skia's
+    // defaults the platform's scaler (CoreText, FreeType, DirectWrite) hints them its own way.
     font.set_subpixel(true);
+    font.set_hinting(FontHinting::None);
+    font.set_edging(Edging::AntiAlias);
+    font.set_linear_metrics(true);
     Ok(font)
 }
 
@@ -121,6 +128,10 @@ fn draw_on_path(ctx: &mut Ctx, n: Node, paint: &Paint) -> Result<(), Error> {
 
 fn text_style(p: Props, families_of: &[String]) -> Result<TextStyle, Error> {
     let mut style = TextStyle::new();
+    // A paragraph's fonts are made from these: unhinted, as `font_in`'s (SkParagraph's own default is slight hinting).
+    style.set_font_hinting(FontHinting::None);
+    style.set_subpixel(true);
+    style.set_font_edging(Edging::AntiAlias);
     if let Some(color) = p.color("color")? {
         style.set_color(color.to_color());
     }
@@ -396,4 +407,33 @@ pub fn measure_text(
         glyph_ids,
         glyph_widths,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The platform's scaler is given nothing to decide: no hinting, linear metrics, positions at fractions of a pixel.
+    #[test]
+    fn a_font_is_unhinted_with_linear_metrics_on_every_platform() {
+        let base = FsPath::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let font = font_in(
+            &mut Assets::default(),
+            &base,
+            &serde_json::json!({ "file": "assets/fonts/DMSans-Medium.ttf", "size": 13 }),
+        )
+        .unwrap();
+        assert_eq!(font.hinting(), FontHinting::None);
+        assert!(font.is_linear_metrics());
+        assert!(font.is_subpixel());
+        assert_eq!(font.edging(), Edging::AntiAlias);
+    }
+
+    #[test]
+    fn a_paragraph_style_is_unhinted() {
+        let style = text_style(Props(&serde_json::json!({ "fontSize": 13 })), &[]).unwrap();
+        assert_eq!(style.font_hinting(), FontHinting::None);
+        assert!(style.subpixel());
+        assert_eq!(style.font_edging(), Edging::AntiAlias);
+    }
 }
