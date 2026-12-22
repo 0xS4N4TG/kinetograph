@@ -4,6 +4,7 @@
 
 import { Worker } from 'node:worker_threads';
 import type { ArtifactRecord } from '@kinetographdev/core';
+import { pinTimeZone } from '@kinetographdev/core/pinned-locale';
 import type { AudioClipJson, PageAudioOp, Unsupported } from '@kinetographdev/scene';
 import { CliError } from './errors.js';
 import type { ImageFormat } from './image-sequence.js';
@@ -69,6 +70,8 @@ interface WorkerEvents {
 }
 
 function startWorker(start: WorkerStart): Started {
+  // A worker thread takes the process's time zone as it is when the thread starts, and cannot change it: UTC first.
+  pinTimeZone();
   const started: Started = { worker: new Worker(new URL('./render-worker-entry.js', import.meta.url), { workerData: start }), early: [] };
   const route = (event: (on: WorkerEvents) => void): void => {
     if (started.on) event(started.on);

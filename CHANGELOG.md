@@ -13,6 +13,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - An error a React error boundary catches no longer fails the frame: the fallback is drawn and the error is reported as a page error.
 - Studio timeline thumbnails are no longer kept by the browser across launches: after a restart, or another project on the same port, the timeline showed the earlier pictures.
 - A `Date` subclass constructed with no arguments (`class TZDate extends Date { constructor() { super(); } }`, as `@date-fns/tz` does) keeps its class, and `new someDate.constructor()` reads the frame's time instead of the wall clock.
+- Page code runs in UTC with en-US as the default locale, so `new Date().getFullYear()`, `toLocaleString()` and `Intl` formats no longer follow the machine's time zone and locale; a locale or `timeZone` the code names is still used.
 
 ## 0.4.0 (2026-12-13)
 

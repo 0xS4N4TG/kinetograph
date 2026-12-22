@@ -4,6 +4,8 @@
 //
 //  - `Date.now()`, `new Date()` and `performance.now()` return a virtual time
 //    (2026-01-01T00:00:00Z plus frame / fps seconds);
+//  - dates are in UTC, and `Intl` and the `toLocale*` methods default to en-US, whatever the machine's time zone and
+//    locale are (`pinned-locale.ts`);
 //  - `Math.random()` is a seeded generator, reseeded from the frame number;
 //  - `setTimeout`, `setInterval` and `requestAnimationFrame` run on the virtual
 //    clock: their callbacks fire, in due order, when `setVirtualFrame` moves the
@@ -13,9 +15,10 @@
 // real timer functions are kept here for the shim's own use: the delayRender
 // timeout needs real time to fail, and nothing else may.
 
-import { animationClockMoved, animationsPending, dispatchPageInput, duringAnimationFrames, mediaPending, pageInputDue, resetAnimations, resetMedia, setAnimationClock, setDawnClock, setMediaClock, tickAnimations, tickMedia } from '@kinetographdev/compat/shim';
+import { animationClockMoved, animationsPending, dispatchPageInput, duringAnimationFrames, mediaPending, pageInputDue, resetAnimations, resetMedia, setAnimationClock, setDawnClock, setMediaClock, setWorkerRealm, tickAnimations, tickMedia } from '@kinetographdev/compat/shim';
 import { setGsapTime } from './gsap-clock.js';
 import { replayPageAudio, resetPageAudio } from './page-audio.js';
+import { installPinnedLocale, pinLocaleIn, pinTimeZone, uninstallPinnedLocale, unpinTimeZone } from './pinned-locale.js';
 
 /**
  * The real functions, captured when this module is first evaluated (before `installDeterminism`). Bound to the global
@@ -404,6 +407,10 @@ export function installDeterminism(): void {
   if (installed) return;
   installed = true;
   const g = globalThis as Record<string, unknown>;
+  // The time zone before the first date is made, then the default locale (`pinned-locale.ts`).
+  pinTimeZone();
+  installPinnedLocale();
+  setWorkerRealm(pinLocaleIn);
   g.Date = VirtualDate;
   // `new someDate.constructor()` must read the virtual clock too.
   RealDate.prototype.constructor = VirtualDate;
@@ -433,6 +440,9 @@ export function uninstallDeterminism(): void {
   const g = globalThis as Record<string, unknown>;
   g.Date = RealDate;
   RealDate.prototype.constructor = RealDate;
+  uninstallPinnedLocale();
+  setWorkerRealm(null);
+  unpinTimeZone();
   Math.random = realMathRandom;
   // `now` was an own property of the instance; dropping it exposes the prototype's real one again.
   if (globalThis.performance) delete (globalThis.performance as { now?: unknown }).now;

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setDomEnvironment } from '../src/environment.js';
-import { cloneMessage, installDomGlobals, resetWorkers, setWorkerHold, setWorkerModuleLoader, whenWorkersIdle } from '../src/shim/index.js';
+import { cloneMessage, installDomGlobals, resetWorkers, setWorkerHold, setWorkerModuleLoader, setWorkerRealm, whenWorkersIdle } from '../src/shim/index.js';
 
 installDomGlobals();
 const dir = mkdtempSync(join(tmpdir(), 'kg-worker-'));
@@ -13,6 +13,7 @@ afterEach(() => {
   resetWorkers();
   setWorkerHold(null);
   setWorkerModuleLoader(null);
+  setWorkerRealm(null);
 });
 
 /** The messages `worker` posts back, after `send` has run, once the queue is idle. */
@@ -251,5 +252,15 @@ describe('async work a worker awaits', () => {
 describe('navigator.hardwareConcurrency', () => {
   it('is 4 whatever the machine has', () => {
     expect(navigator.hardwareConcurrency).toBe(4);
+  });
+});
+
+describe('setWorkerRealm', () => {
+  it('is given the global of each worker before its script runs', async () => {
+    setWorkerRealm((realm) => {
+      (realm as { Intl: { pinned?: boolean } }).Intl.pinned = true;
+    });
+    const worker = new Worker(`data:text/javascript,${encodeURIComponent('postMessage(Intl.pinned === true && Intl !== undefined);')}`);
+    expect(await collect(worker)).toEqual([true]);
   });
 });

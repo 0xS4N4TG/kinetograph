@@ -757,6 +757,9 @@ export function installDomGlobals(): void {
   for (const [name, value] of Object.entries(dawn === null ? GPU_GLOBALS : dawnGlobals())) define(g, name, value);
   const navigator = (g.navigator ??= {}) as Record<string, unknown>;
   Object.defineProperty(navigator, 'hardwareConcurrency', { value: HARDWARE_CONCURRENCY, configurable: true, enumerable: true });
+  // Node's own `navigator.language` is the machine's locale: en-US, as a page's worker is told (`worker.ts`).
+  Object.defineProperty(navigator, 'language', { value: 'en-US', configurable: true, enumerable: true });
+  Object.defineProperty(navigator, 'languages', { value: Object.freeze(['en-US']), configurable: true, enumerable: true });
   // A camera, a microphone or a screen is not there to capture: the request is refused at once (a page that waits for the
   // stream would hold the frame for ever) and the page is told why, as a browser with no device does.
   if (!('mediaDevices' in navigator)) {
