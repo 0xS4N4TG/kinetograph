@@ -28,6 +28,9 @@ use crate::text::TextEngine;
 /// angle) share a normal.
 const CREASE: f32 = 0.766; // 40 degrees
 
+/// The size (the outline's longest side) a prism is built at; see `prism`.
+const BUILD_SIZE: f32 = 1000.0;
+
 /// The em size the text is laid out at before it is scaled to the spec's.
 const LAYOUT_SIZE: f32 = 100.0;
 
@@ -198,7 +201,46 @@ impl Builder {
     /// Adds the prism of `contours` filled by `rule`, `depth` thick, with
     /// `bevel` round its edges. `size` scales the texture coordinates of the
     /// caps.
+    ///
+    /// lyon and `clean` compare points with absolute epsilons, so the prism
+    /// is built with its outline `BUILD_SIZE` across and then scaled back:
+    /// its shape does not depend on its size in world units.
     fn prism(
+        &mut self,
+        contours: &[Contour],
+        rule: FillRule,
+        depth: f32,
+        size: f32,
+        bevel: Option<&Bevel>,
+    ) {
+        let (lo, hi) = contours
+            .iter()
+            .flatten()
+            .fold((Vec2::MAX, Vec2::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+        let longest = (hi - lo).max_element();
+        if !(longest.is_finite() && longest > 0.0) {
+            return;
+        }
+        let k = BUILD_SIZE / longest;
+        let contours: Vec<Contour> = contours
+            .iter()
+            .map(|c| c.iter().map(|&p| p * k).collect())
+            .collect();
+        let bevel = bevel.map(|b| Bevel {
+            thickness: b.thickness * k,
+            size: b.size * k,
+            offset: b.offset * k,
+            segments: b.segments,
+        });
+        let start = self.vertices.len();
+        self.built_prism(&contours, rule, depth * k, size * k, bevel.as_ref());
+        for v in &mut self.vertices[start..] {
+            v.position = v.position.map(|c| c / k);
+        }
+    }
+
+    /// `prism`, at the size `contours` are given.
+    fn built_prism(
         &mut self,
         contours: &[Contour],
         rule: FillRule,
@@ -587,25 +629,27 @@ mod tests {
         let same = "M0 0H10V10H0Z M3 3H7V7H3Z";
         let nonzero = path(&spec(same, FillRule::NonZero)).unwrap();
         let evenodd = path(&spec(same, FillRule::EvenOdd)).unwrap();
-        // The area of the front cap, in world units (the 10 unit path is 2).
-        let front_area = |m: &MeshData| -> f32 {
-            m.indices
-                .chunks(3)
-                .filter(|t| t.iter().all(|&i| mesh_z(m, i) > 0.0))
-                .map(|t| {
-                    let p = |k: usize| {
-                        let v = m.vertices[t[k] as usize].position;
-                        Vec2::new(v[0], v[1])
-                    };
-                    (p(1) - p(0)).perp_dot(p(2) - p(0)).abs() / 2.0
-                })
-                .sum()
-        };
+        // The front cap's area is in world units (the 10 unit path is 2).
         // Filled solid: the inner square is just inside the outer one.
         assert!((front_area(&nonzero) - 4.0).abs() < 1e-4);
         // With a hole: 100 - 16 path units squared, times 0.2 squared.
         assert!((front_area(&evenodd) - 3.36).abs() < 1e-4);
         assert_wound_outwards(&evenodd);
+    }
+
+    /// The area of the front cap, in world units.
+    fn front_area(m: &MeshData) -> f32 {
+        m.indices
+            .chunks(3)
+            .filter(|t| t.iter().all(|&i| mesh_z(m, i) > 0.0))
+            .map(|t| {
+                let p = |k: usize| {
+                    let v = m.vertices[t[k] as usize].position;
+                    Vec2::new(v[0], v[1])
+                };
+                (p(1) - p(0)).perp_dot(p(2) - p(0)).abs() / 2.0
+            })
+            .sum()
     }
 
     fn mesh_z(m: &MeshData, i: u32) -> f32 {
@@ -702,6 +746,32 @@ mod tests {
         let again = text(&text_spec("Rg", TextAlign::Left), &mut engine).unwrap();
         assert_eq!(one.vertices, again.vertices);
         assert_eq!(one.indices, again.indices);
+    }
+
+    #[test]
+    fn small_text_has_the_same_shape_as_large_text() {
+        use crate::scene::TextAlign;
+        let mut engine = engine();
+        // "%" has a slash between two rings; "A" a counter over two legs.
+        for glyph in ["%", "A"] {
+            let mut at = |size: f64| {
+                let mut spec = text_spec(glyph, TextAlign::Center);
+                spec.size = size;
+                spec.depth = size * 0.04;
+                text(&spec, &mut engine).unwrap()
+            };
+            let large = at(1.5);
+            let want = front_area(&large) / (1.5 * 1.5);
+            for size in [0.19, 0.5, 0.01] {
+                let small = at(size);
+                let got = front_area(&small) / (size * size) as f32;
+                assert!(
+                    (got - want).abs() < want * 1e-3,
+                    "{glyph:?} at {size}: cap area {got} em², {want} at 1.5"
+                );
+                assert_eq!(small.indices.len(), large.indices.len(), "{glyph:?} at {size}");
+            }
+        }
     }
 
     #[test]
