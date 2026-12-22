@@ -19,7 +19,7 @@ import { HARDWARE_CONCURRENCY, projectFileOf } from './web.js';
 type Task = () => void | Promise<void>;
 
 const queue: Task[] = [];
-/** Work a worker started that the queue does not hold: its fetches and image decodes. */
+/** Work a worker started that the queue does not hold: its fetches, image decodes, WebAssembly compiles and `crypto.subtle` calls. */
 let outstanding = 0;
 let pumping = false;
 let quiet = 0;
@@ -78,7 +78,7 @@ export function whenWorkersIdle(): Promise<void> {
 let tail: Promise<unknown> = Promise.resolve();
 
 /**
- * Worker-side async work (fetch, image decode), counted so the frame waits for it, and resolved in the order it was
+ * Worker-side async work (fetch, image decode, WebAssembly compile, `crypto.subtle`), counted so the frame waits for it, and resolved in the order it was
  * started: two replies that arrive in either order are seen in one, so what a worker posts does not follow the disk.
  */
 function ordered<T>(work: () => Promise<T>): Promise<T> {
@@ -91,6 +91,37 @@ function ordered<T>(work: () => Promise<T>): Promise<T> {
   );
   return result.finally(() => {
     outstanding--;
+  });
+}
+
+type Method = (...args: unknown[]) => unknown;
+
+/** The context's `WebAssembly` with its compiles counted: a decoder a worker instantiates takes many turns on another thread. */
+function countedWebAssembly(real: Record<string, unknown>): object {
+  const own = Object.create(real) as Record<string, unknown>;
+  for (const name of ['compile', 'instantiate', 'compileStreaming', 'instantiateStreaming']) {
+    const method = real[name];
+    if (typeof method === 'function') own[name] = (...args: unknown[]) => ordered(async () => (method as Method).apply(real, args));
+  }
+  return own;
+}
+
+/** The page's `crypto` with every `crypto.subtle` call counted (each returns a promise settled from another thread). */
+function countedCrypto(): unknown {
+  const real = (globalThis as { crypto?: { subtle?: object } }).crypto;
+  if (real === undefined || real.subtle === undefined) return real;
+  const subtle = new Proxy(real.subtle, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target) as unknown;
+      return typeof value === 'function' ? (...args: unknown[]) => ordered(async () => (value as Method).apply(target, args)) : value;
+    },
+  });
+  return new Proxy(real, {
+    get(target, key) {
+      if (key === 'subtle') return subtle;
+      const value = Reflect.get(target, key, target) as unknown;
+      return typeof value === 'function' ? (value as Method).bind(target) : value;
+    },
   });
 }
 
@@ -562,6 +593,7 @@ export class WorkerShim extends Target {
     });
     define('fetch', (input: RequestInfo | URL, init?: RequestInit) => ordered(() => (globalThis.fetch as typeof fetch)(input, init)));
     define('createImageBitmap', (...args: unknown[]) => ordered(() => (globalThis.createImageBitmap as (...a: unknown[]) => Promise<ImageBitmap>)(...args)));
+    define('crypto', countedCrypto());
     define('navigator', { hardwareConcurrency: HARDWARE_CONCURRENCY, userAgent: 'Kinetograph', language: 'en-US', languages: ['en-US'], onLine: true, platform: '' });
     define('WorkerGlobalScope', WorkerGlobalScopeShim);
     define('DedicatedWorkerGlobalScope', DedicatedWorkerGlobalScopeShim);
@@ -569,6 +601,7 @@ export class WorkerShim extends Target {
     for (const key of ['addEventListener', 'removeEventListener', 'dispatchEvent'] as const) define(key, scope[key].bind(scope));
     forward(scope);
     const context = createContext(scope);
+    define('WebAssembly', countedWebAssembly(runInContext('WebAssembly', context) as Record<string, unknown>));
     // What a script sees as `self` is the context's global, which stands for the scope: `self instanceof WorkerGlobalScope`.
     (runInContext('(proto) => Object.setPrototypeOf(globalThis, proto)', context) as (proto: object) => void)(Object.getPrototypeOf(scope) as object);
     return scope;
