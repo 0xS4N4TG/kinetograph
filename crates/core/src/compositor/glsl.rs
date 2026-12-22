@@ -491,6 +491,9 @@ impl Compositor {
             .map(|(key, (_, texture))| Ok((key.clone(), self.read_input(texture, size)?)))
             .collect::<Result<crate::angle_replay::Layers>>()?;
         let rgba = crate::angle_replay::replay(content, size, base_dir, &layers).map_err(render_error)?;
+        // The earlier layers' passes read the drawing buffer, and a `write_texture` lands before every pass of the
+        // submit it goes in: they run before this one overwrites it (as `webgpu_draw` does).
+        self.submit();
         let started = crate::angle::settings().time.then(std::time::Instant::now);
         let target = self.glsl.target.as_ref().expect("made above");
         self.queue.write_texture(

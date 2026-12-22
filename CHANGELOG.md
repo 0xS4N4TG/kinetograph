@@ -31,6 +31,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - The inline SVG paint cache is bounded by bytes (64 MB a thread), keeping only the last frame's paints past it, so an SVG that changes every frame no longer holds several GB per worker.
 - libx264 and libx265 encode at a fixed thread count, and the external ffmpeg gets it as `-threads`, so the encoded video no longer depends on the machine's core count.
 - RN-Skia `<Text>`, `<TextPath>` and `<Paragraph>` draw unhinted glyphs with linear metrics, as the main painter does, so glyphs and line breaks no longer differ between operating systems.
+- Two WebGL layers of the same size in one frame each keep their own picture: passes that read the shared drawing buffer are submitted before the next layer's pixels overwrite it.
 
 ## 0.4.0 (2026-12-13)
 
