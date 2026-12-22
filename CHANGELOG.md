@@ -5,6 +5,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 
 ## Unreleased
 
+### Added
+
+- `<ImageSequence>` draws a numbered image sequence (`shot_####.png`) one file per frame, with `startNumber` (default 1), `trimBefore`, `trimAfter` and `loop`; a missing frame is reported, and `--strict` fails it (#181).
+
 ### Fixed
 
 - A page handler that throws in an image's `onload` or `onerror`, a `<video>` or `<audio>` event, an `XMLHttpRequest` listener or a `document` or `window` listener is reported as a page error (`Uncaught ...`) and the render goes on; it used to end the process.
