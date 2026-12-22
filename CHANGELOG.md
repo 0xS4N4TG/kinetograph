@@ -26,6 +26,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - Rive files with pictures render whatever the working directory: the pictures go under the home folder by an absolute path, not a relative `.cache` in the project; with no home folder the frame fails with a clear error.
 - The first parallel render of a `<Lottie animationData>` or an RN-Skia `<Canvas>` on a cold cache no longer fails with `ENOENT`: each render worker writes the cache file under a temporary name of its own.
 - A `Renderer` that is kept can `still()` then `render()`, render twice, or draw after a failed or aborted video; these failed with "a frame was repeated before any frame was sent" or "a repeated frame's pixels are gone".
+- The compositor keeps turbulence tables for at most 64 seeds between frames, so a `displace` or `feTurbulence` seed that follows the frame no longer adds a GPU buffer every frame.
 
 ## 0.4.0 (2026-12-13)
 

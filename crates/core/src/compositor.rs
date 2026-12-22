@@ -91,7 +91,7 @@
 //! from `apply_effects`.
 
 use std::cell::{RefCell, RefMut};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glam::DMat3;
@@ -200,6 +200,10 @@ pub struct BlendLayer<'a> {
 
 /// How many recorded passes and copies `submit_if_large` lets wait.
 const SUBMIT_OPS: u32 = 512;
+
+/// How many seeds' turbulence tables are kept between frames (18.5 KB of GPU buffer each, so 1.2 MB). Past it, a new
+/// frame keeps only the seeds the frame before drew with.
+const TURBULENCE_TABLES: usize = 64;
 
 /// How many layers one `blend_many` pass composites (`SLOTS` in
 /// `shaders/blend_many.wgsl`).
@@ -347,8 +351,11 @@ pub struct Compositor {
     /// tables, at bind group 1.
     turbulence_layout: wgpu::BindGroupLayout,
     /// The tables' bind groups by `turbulence::setup_seed`, made the first
-    /// time a seed is drawn with.
+    /// time a seed is drawn with. Trimmed between frames only (`begin_frame`),
+    /// so a frame never loses the tables of a pass it has recorded.
     turbulence_tables: HashMap<i64, wgpu::BindGroup>,
+    /// The keys of `turbulence_tables` the frame being drawn has used.
+    turbulence_used: HashSet<i64>,
     /// For `lut`: the layer, a 3D texture and the pass's uniforms.
     lut_layout: wgpu::BindGroupLayout,
     lut: wgpu::RenderPipeline,
@@ -658,6 +665,7 @@ impl Compositor {
             scene3d: None,
             turbulence_layout,
             turbulence_tables: HashMap::new(),
+            turbulence_used: HashSet::new(),
             lut_layout,
             lut,
             luts,
@@ -909,10 +917,23 @@ impl Compositor {
     }
 
     /// Starts a frame: the uniform blocks of the last one are no longer
-    /// needed once it is submitted, which it is by its readback.
-    pub fn begin_frame(&self) {
+    /// needed once it is submitted, which it is by its readback. A seed that
+    /// follows the frame would otherwise leave its tables behind on every
+    /// frame, so past `TURBULENCE_TABLES` only the last frame's are kept.
+    pub fn begin_frame(&mut self) {
         self.submit();
         self.uniforms.borrow_mut().rewind();
+        if self.turbulence_tables.len() > TURBULENCE_TABLES {
+            let used = &self.turbulence_used;
+            self.turbulence_tables.retain(|key, _| used.contains(key));
+        }
+        self.turbulence_used.clear();
+    }
+
+    /// How many seeds' turbulence tables are on the GPU.
+    #[cfg(test)]
+    pub(crate) fn turbulence_table_count(&self) -> usize {
+        self.turbulence_tables.len()
     }
 
     /// A uniform block holding `bytes`, for a pass about to be recorded.
@@ -1950,6 +1971,7 @@ impl Compositor {
     /// key of their bind group in `turbulence_tables`.
     fn turbulence_tables(&mut self, seed: i64) -> i64 {
         let key = turbulence::setup_seed(seed);
+        self.turbulence_used.insert(key);
         if !self.turbulence_tables.contains_key(&key) {
             let buffer = self
                 .device
