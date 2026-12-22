@@ -328,36 +328,30 @@ impl<'a> Painter<'a> {
     /// z-index ones.
     fn sc_content(&mut self, sc: &'a Node) -> Vec<Value> {
         let mut out = Vec::new();
-        let mut inner = Vec::new();
+        let mut flow = Vec::new();
         let mut ph = Phases::default();
         let mut pos: Vec<Value> = Vec::new();
         out.extend(self.decoration(sc, (0.0, 0.0), true));
         if let Some(ctx) = sc.stacking_context.as_ref() {
             for hc in ctx.neg_z_hoisted_children() {
-                inner.extend(self.hoisted(sc, hc));
+                flow.extend(self.hoisted(sc, hc));
             }
         }
         self.walk(sc, (0.0, 0.0), &mut ph, &mut pos);
-        inner.extend(ph.flatten());
-        inner.extend(pos);
+        flow.extend(ph.flatten());
         if let Some(ctx) = sc.stacking_context.as_ref() {
             for hc in ctx.pos_z_hoisted_children() {
-                inner.extend(self.hoisted(sc, hc));
+                pos.extend(self.hoisted(sc, hc));
             }
         }
         // A stacking context that clips its overflow cuts its content (not
         // its own box). The root's overflow is the viewport's.
-        if sc.id != self.doc.root_element().id && !inner.is_empty() && self.clips_overflow(sc) {
-            let id = self.layer_id(sc, "content");
-            let clip = self.overflow_clip(sc, (0.0, 0.0));
-            let group = util::group(&id, inner);
-            let group = match clip {
-                Some(c) => group.set("clip", c),
-                None => group,
-            };
-            out.push(group.build());
+        if self.clips_overflow(sc) {
+            let clips = sc.id != self.doc.root_element().id;
+            out.extend(self.clipped_content(sc, (0.0, 0.0), flow, pos, clips));
         } else {
-            out.extend(inner);
+            out.extend(flow);
+            out.extend(pos);
         }
         out
     }
@@ -543,8 +537,9 @@ impl<'a> Painter<'a> {
         if node.flags.is_table_root() && self.is_visible(node) {
             ph.blocks.extend(self.collapsed_borders(node, origin));
         }
-        // Outline of the box itself (steps 10).
-        if node.element_data().is_some() {
+        // Outline of the box itself (steps 10). The one of a box that clips its overflow is not cut by its own clip:
+        // `clipped_content` puts it.
+        if node.element_data().is_some() && !self.clips_overflow(node) {
             let outline = self.outline(node, origin);
             ph.outlines.extend(outline);
         }
@@ -560,27 +555,50 @@ impl<'a> Painter<'a> {
             out.extend(self.decoration(node, at, false));
         }
         let mut ph = Phases::default();
-        self.walk_clipped(node, at, &mut ph, pos);
-        out.extend(ph.flatten());
+        if self.clips_overflow(node) {
+            // Positioned descendants stay inside the clip (their containing block
+            // is in here, and so is the clip); they go last, over the rest.
+            let mut local_pos: Vec<Value> = Vec::new();
+            self.walk(node, at, &mut ph, &mut local_pos);
+            out.extend(self.clipped_content(node, at, ph.flatten(), local_pos, true));
+        } else {
+            self.walk(node, at, &mut ph, pos);
+            out.extend(ph.flatten());
+        }
         out
     }
 
-    /// `walk`, with the content cut to the box when it clips its overflow.
-    fn walk_clipped(&mut self, node: &'a Node, at: Origin, ph: &mut Phases, pos: &mut Vec<Value>) {
-        if !self.clips_overflow(node) {
-            self.walk(node, at, ph, pos);
-            return;
+    /// What a box that clips its overflow holds (`flow`, then the `positioned`
+    /// over it), cut to the box when `clips`, with the box's own outline: only
+    /// the content is cut, never the outline. CSS paints the outline between
+    /// the two, which shows when a negative `outline-offset` puts it over the
+    /// content; then each is a clip group of its own.
+    fn clipped_content(
+        &mut self,
+        node: &'a Node,
+        at: Origin,
+        mut flow: Vec<Value>,
+        mut positioned: Vec<Value>,
+        clips: bool,
+    ) -> Vec<Value> {
+        let outline = self.outline(node, at);
+        let inset = node
+            .primary_styles()
+            .is_some_and(|s| s.get_outline().outline_offset.to_f32_px() < 0.0);
+        if outline.is_empty() || !inset {
+            flow.append(&mut positioned);
         }
-        // Positioned descendants stay inside the clip (their containing block
-        // is in here, and so is the clip); they go last, over the rest.
-        let mut inner = Phases::default();
-        let mut local_pos: Vec<Value> = Vec::new();
-        self.walk(node, at, &mut inner, &mut local_pos);
-        let mut content = inner.flatten();
-        content.extend(local_pos);
-        let _ = &pos;
-        if content.is_empty() {
-            return;
+        let mut out = self.cut_to_box(node, at, flow, clips);
+        out.extend(outline);
+        out.extend(self.cut_to_box(node, at, positioned, clips));
+        out
+    }
+
+    /// `content` as a group cut to `node`'s overflow clip (as it is when it is
+    /// empty or not `clips`).
+    fn cut_to_box(&mut self, node: &'a Node, at: Origin, content: Vec<Value>, clips: bool) -> Vec<Value> {
+        if content.is_empty() || !clips {
+            return content;
         }
         let id = self.layer_id(node, "content");
         let clip = self.overflow_clip(node, at);
@@ -589,7 +607,7 @@ impl<'a> Painter<'a> {
             Some(clip) => group.set("clip", clip),
             None => group,
         };
-        ph.inline.push(group.build());
+        vec![group.build()]
     }
 
     // ---- small queries ----
