@@ -76,7 +76,7 @@ pub fn rive_frame(request_json: &str) -> Result<String> {
     };
     let _playing = PLAY.lock().unwrap_or_else(|e| e.into_inner());
     let commands = riv
-        .frame(&frame, &pictures_dir())
+        .frame(&frame, &pictures_dir()?)
         .map_err(|e| error(Code::Render, format!("{}: {e}", path.display())))?;
     Ok(Value::Array(commands).to_string())
 }
@@ -237,11 +237,22 @@ fn inputs(value: &Value) -> Result<Vec<InputChange>> {
 }
 
 /// Where the pictures embedded in a file are written for the canvas to read.
-fn pictures_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    home.join(".cache").join("kinetograph").join("rive")
+fn pictures_dir() -> Result<PathBuf> {
+    pictures_dir_in(std::env::home_dir())
+}
+
+/// Under the home directory, which must be absolute: the recorder writes the pictures relative to the working
+/// directory and the scene reads them relative to its own folder, so a relative path would name two places. With no
+/// home directory there is no private place to share between renders (a fixed name in the temporary directory could
+/// be another user's), so the frame fails.
+fn pictures_dir_in(home: Option<PathBuf>) -> Result<PathBuf> {
+    match home {
+        Some(home) if home.is_absolute() => Ok(home.join(".cache").join("kinetograph").join("rive")),
+        _ => Err(error(
+            Code::Io,
+            "Rive: no home directory to keep the file's pictures in (set HOME, or USERPROFILE on Windows)",
+        )),
+    }
 }
 
 fn select(value: &Value, name: &str) -> Result<Option<Select>> {
@@ -284,4 +295,22 @@ fn alignment(name: Option<&str>) -> Result<Alignment> {
         Some(other) => return Err(invalid(format!("riveFrame: unknown alignment {other:?}"))),
     };
     Ok(Alignment { x, y })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_dir_is_under_an_absolute_home_or_refused() {
+        let home = std::env::temp_dir().join("someone");
+        assert_eq!(
+            pictures_dir_in(Some(home.clone())).unwrap(),
+            home.join(".cache").join("kinetograph").join("rive")
+        );
+        // No home directory, or one that is empty or relative: refused, never a shared fixed name in the temp dir.
+        assert!(pictures_dir_in(None).is_err());
+        assert!(pictures_dir_in(Some(PathBuf::new())).is_err());
+        assert!(pictures_dir_in(Some(PathBuf::from("home"))).is_err());
+    }
 }
