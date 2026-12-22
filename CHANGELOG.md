@@ -12,6 +12,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - A frame waits while a worker awaits `WebAssembly.compile` or `instantiate` (three.js's `DRACOLoader`) or a `crypto.subtle` call, so the first frames are no longer read before the worker's reply.
 - An error a React error boundary catches no longer fails the frame: the fallback is drawn and the error is reported as a page error.
 - Studio timeline thumbnails are no longer kept by the browser across launches: after a restart, or another project on the same port, the timeline showed the earlier pictures.
+- A `Date` subclass constructed with no arguments (`class TZDate extends Date { constructor() { super(); } }`, as `@date-fns/tz` does) keeps its class, and `new someDate.constructor()` reads the frame's time instead of the wall clock.
 
 ## 0.4.0 (2026-12-13)
 
