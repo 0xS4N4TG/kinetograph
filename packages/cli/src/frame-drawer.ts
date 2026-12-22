@@ -1,7 +1,7 @@
 // Single frames as PNGs: what `still`, `strip` and `onion` draw with.
 
 import type { Renderer } from '@kinetographdev/native';
-import { LeftOutCollector, describeLeftOut, strictError, takeRendererLeftOut, type CompatReport } from './compat-report.js';
+import { LeftOutCollector, checkStrict, describeLeftOut, takeRendererLeftOut, type CompatReport } from './compat-report.js';
 import { scaleScene } from './scenes.js';
 import type { Source } from './source.js';
 import type { SceneJson } from '@kinetographdev/scene';
@@ -29,7 +29,7 @@ export class FrameDrawer {
   async png(frame: number): Promise<Buffer> {
     const out = await this.source.frame(frame);
     const unsupported = out.unsupported ?? [];
-    if (this.options.strict && unsupported.length > 0) throw strictError(frame, unsupported);
+    if (this.options.strict) checkStrict(frame, unsupported);
     this.leftOut.add(frame, unsupported);
     this.renderer ??= this.options.renderer();
     const scale = this.options.scale ?? 1;
@@ -37,7 +37,7 @@ export class FrameDrawer {
     const png = this.renderer.still(sceneJson, frame, this.source.baseDir);
     // What the renderer could not draw is known only once it has drawn.
     const left = takeRendererLeftOut(this.renderer).get(frame) ?? [];
-    if (this.options.strict && left.length > 0) throw strictError(frame, left);
+    if (this.options.strict) checkStrict(frame, left);
     this.leftOut.add(frame, left);
     return png;
   }

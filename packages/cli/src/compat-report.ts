@@ -1,5 +1,6 @@
 // What the engine could not draw in the frames a command drew (kinetograph site, /docs/compat/): the frame is drawn anyway, with
-// the native approximation, and this says what was left out. `--strict` turns it into an error.
+// the native approximation, and this says what was left out. `--strict` turns it into an error, except what the renderer
+// only approximated (`approximated`).
 
 import type { Renderer } from '@kinetographdev/native';
 import type { Unsupported } from '@kinetographdev/scene';
@@ -16,6 +17,8 @@ export interface LeftOut {
   frames: number;
   firstFrame: number;
   lastFrame: number;
+  /** The renderer drew it, another way than asked: `--strict` does not fail on it. */
+  approximated?: true;
 }
 
 export interface CompatReport {
@@ -38,7 +41,7 @@ export class LeftOutCollector {
       const key = `${item.element}\u0000${item.property ?? ''}\u0000${item.reason}`;
       let entry = this.kinds.get(key);
       if (!entry) {
-        entry = { element: item.element, property: item.property, reason: item.reason, values: [], frames: 0, firstFrame: frame, lastFrame: frame };
+        entry = { element: item.element, property: item.property, reason: item.reason, values: [], frames: 0, firstFrame: frame, lastFrame: frame, ...(item.approximated ? { approximated: true } : {}) };
         this.kinds.set(key, entry);
       }
       if (!seen.has(key)) {
@@ -64,7 +67,7 @@ export class LeftOutCollector {
 /** What the renderer says it left out of a frame or approximated (the addon's `FrameLeftOut`), as report items. */
 export function rendererLeftOut(left: { unsupported: readonly string[]; approximated: readonly string[] }): Unsupported[] {
   const item = (reason: string): Unsupported => ({ path: '', element: 'renderer', property: null, value: null, reason });
-  return [...left.unsupported.map((what) => item(`not drawn: ${what}`)), ...left.approximated.map((what) => item(`approximated: ${what}`))];
+  return [...left.unsupported.map((what) => item(`not drawn: ${what}`)), ...left.approximated.map((what): Unsupported => ({ ...item(`approximated: ${what}`), approximated: true }))];
 }
 
 /**
@@ -85,13 +88,23 @@ export function describeLeftOut(report: CompatReport, limit = 12): string[] {
   if (items.length === 0) return [];
   const kinds = `${items.length} kind${items.length === 1 ? '' : 's'}`;
   const frames = `${report.unsupportedFrames} frame${report.unsupportedFrames === 1 ? '' : 's'}`;
-  const lines = [`warning: ${kinds} of unsupported content in ${frames}, drawn without it or approximated (--strict fails instead):`];
+  const lines = [
+    items.every((item) => item.approximated)
+      ? `warning: ${kinds} of content in ${frames} approximated (--strict allows it):`
+      : `warning: ${kinds} of unsupported content in ${frames}, drawn without it or approximated (--strict fails instead):`,
+  ];
   for (const item of items.slice(0, limit)) {
     const where = item.firstFrame === item.lastFrame ? `frame ${item.firstFrame}` : `${item.frames} frames, ${item.firstFrame}..=${item.lastFrame}`;
     lines.push(`  ${describeItem(item)}: ${item.reason} (${where})`);
   }
   if (items.length > limit) lines.push(`  … and ${items.length - limit} more`);
   return lines;
+}
+
+/** `--strict`: throws when the frame holds something the engine did not draw. What the renderer only approximated passes. */
+export function checkStrict(frame: number, unsupported: readonly Unsupported[]): void {
+  const failing = unsupported.filter((item) => !item.approximated);
+  if (failing.length > 0) throw strictError(frame, failing);
 }
 
 /** `--strict`: the error for the first frame that holds something the engine cannot draw. */

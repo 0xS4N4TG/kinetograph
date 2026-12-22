@@ -33,7 +33,8 @@ Tailwind) and SVG next to the native ones. The engine styles and lays them out w
 draws what it can. There is no browser: a frame holding anything it cannot draw yet is still drawn, without that item or
 approximated, and `still`, `strip` and `render` print a `warning:` on stderr naming each kind (element, property, values,
 reason, frames); with `--json` the same list is in the result under `compat.leftOut`. `--strict` fails with
-`UNSUPPORTED_CONTENT` on the first such frame instead. Reading the report is in `kinetograph-render`.
+`UNSUPPORTED_CONTENT` on the first such frame instead; what the renderer only approximates (`renderer: approximated: ...`)
+stays a warning. Reading the report is in `kinetograph-render`.
 
 - Refs to DOM elements answer `getBoundingClientRect` and friends from the same CSS engine, `useLayoutEffect`
   measure-then-render code settles within the frame, and `fetch`, `new Image()` and `matchMedia` work for project files

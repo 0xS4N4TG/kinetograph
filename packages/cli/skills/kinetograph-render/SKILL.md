@@ -57,7 +57,7 @@ JS stage for every frame, with no GPU, and reports what the engine cannot draw (
 
 Remove or replace what the top issues name, then run it again; 100% clean means nothing is left out. `still`, `strip` and
 `render` warn about the same on stderr (`compat.leftOut` with `--json`); `--strict` fails with `UNSUPPORTED_CONTENT` on the
-first such frame. Run `doctor` before a long render of a project that uses DOM elements or CSS.
+first such frame, but not on a `renderer: approximated: ...` line. Run `doctor` before a long render of a project that uses DOM elements or CSS.
 
 ## 4. Render
 

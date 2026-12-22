@@ -175,7 +175,8 @@ export const render: Command = {
 
 function result(summary: RenderResult, wallMs: number, sequence: boolean) {
   const left = summary.compat.unsupportedFrames;
-  const unsupported = left > 0 ? `, unsupported content left out of ${left} frame${left === 1 ? '' : 's'}` : '';
+  const what = summary.compat.leftOut.every((item) => item.approximated) ? 'content approximated in' : 'unsupported content left out of';
+  const unsupported = left > 0 ? `, ${what} ${left} frame${left === 1 ? '' : 's'}` : '';
   if (sequence) {
     return {
       data: { ...summary, wallMs },

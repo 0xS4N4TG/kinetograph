@@ -85,8 +85,8 @@ impl Frame {
     }
 }
 
-/// What drawing a frame left out (`unsupported`) or drew another way (`approximated`): what each was and how many
-/// times. A frame's own, whatever was drawn before it; a repeated frame has the frame's it repeats.
+/// What drawing a frame left out (`unsupported`, which `--strict` fails on) or drew another way (`approximated`, which it
+/// does not): what each was and how many times. A frame's own, whatever was drawn before it; a repeated frame has the frame's it repeats.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LeftOut {
     pub unsupported: BTreeMap<String, u32>,

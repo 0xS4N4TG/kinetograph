@@ -7,7 +7,7 @@ import type { ArtifactRecord } from '@kinetographdev/core';
 import type { AudioClipJson, PageAudioOp, SceneJson, Unsupported } from '@kinetographdev/scene';
 import { CHUNK_FRAMES, renderInParallel, type WorkerPool } from './parallel-render.js';
 import { ProfileLog, now, profiling, stage, takeAddon, takeJs, writeShared } from './profile.js';
-import { LeftOutCollector, strictError, takeRendererLeftOut, type CompatReport } from './compat-report.js';
+import { LeftOutCollector, checkStrict, takeRendererLeftOut, type CompatReport } from './compat-report.js';
 import { CliError } from './errors.js';
 import { usesGpuYuv } from './gpu-yuv.js';
 import { encodeFrame, sequenceFileName, type ImageFormat } from './image-sequence.js';
@@ -131,7 +131,7 @@ async function renderSequence(
   let artifactRecords: ArtifactRecord[] = [];
   const onFrame = (frame: number, audio: AudioClipJson[], unsupported: Unsupported[]): void => {
     clipFrames.push({ frame, audio });
-    if (options.strict && unsupported.length > 0) throw strictError(frame, unsupported);
+    if (options.strict) checkStrict(frame, unsupported);
     leftOut.add(frame, unsupported);
   };
   const write = (frame: number, bytes: Uint8Array): void => {
@@ -229,7 +229,7 @@ export async function renderSource(
     const leftOut = new LeftOutCollector();
     if (unsupported.length > 0) {
       const [first, last] = frameRange(range, durationInFrames);
-      if (options.strict) throw strictError(first, unsupported);
+      if (options.strict) checkStrict(first, unsupported);
       for (let frame = first; frame <= last; frame++) leftOut.add(frame, unsupported);
     }
     if (step !== 1) throw new CliError('INVALID_ARG', '--every-nth-frame needs a project; a .json scene is drawn whole');
@@ -271,14 +271,14 @@ export async function renderSource(
     const onFrame = (frame: number, audio: AudioClipJson[], unsupported: Unsupported[], calls: PageAudioOp[] = []): void => {
       clipFrames.push({ frame, audio });
       for (const call of calls) pageAudio.set(call.seq, call);
-      if (options.strict && unsupported.length > 0) throw strictError(frame, unsupported);
+      if (options.strict) checkStrict(frame, unsupported);
       leftOut.add(frame, unsupported);
     };
     const pushed = (index: number): void => options.onFrame?.(index + 1, total);
     // What the renderer could not draw in the frames this thread pushed: known once the writer's thread has drawn them.
     const rendererLeftOut = (): void => {
       for (const [frame, left] of takeRendererLeftOut(renderer)) {
-        if (options.strict) throw strictError(frame, left);
+        if (options.strict) checkStrict(frame, left);
         leftOut.add(frame, left);
       }
     };

@@ -65,6 +65,25 @@ describe('renderSource with unsupported content', () => {
     expect(calls.finished).toHaveLength(0);
   });
 
+  it('under strict fails on what the renderer did not draw, and only warns about what it approximated', async () => {
+    const drawing = (left: { unsupported: string[]; approximated: string[] }) => {
+      const { renderer, calls } = setup();
+      let taken = 0;
+      // The first call empties what was there before the render; the second is after the first frame.
+      renderer.takeLeftOut = () => (++taken === 2 ? [{ frame: 0, ...left }] : []);
+      return { calls, result: renderSource(project([]), renderer, { output: 'out.mp4', strict: true, range: '0..3' }) };
+    };
+    const approximated = drawing({ unsupported: [], approximated: ['synthetic bold'] });
+    expect((await approximated.result).compat).toEqual({
+      unsupportedFrames: 1,
+      leftOut: [{ element: 'renderer', property: null, reason: 'approximated: synthetic bold', values: [], frames: 1, firstFrame: 0, lastFrame: 0, approximated: true }],
+    });
+    expect(approximated.calls.finished).toHaveLength(1);
+    const dropped = drawing({ unsupported: ['video layer (decode failed)'], approximated: ['synthetic bold'] });
+    await expect(dropped.result).rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' });
+    expect(dropped.calls.aborted).toBe(1);
+  });
+
   it('renders a project without unsupported content under strict', async () => {
     const { renderer, calls } = setup();
     await renderSource(project([]), renderer, { output: 'out.mp4', strict: true, range: '0..3' });

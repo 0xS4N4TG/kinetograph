@@ -211,9 +211,9 @@ export interface ExportPlan {
 /** What one frame's drawing left out or approximated (`Renderer.takeLeftOut`). */
 export interface FrameLeftOut {
   frame: number
-  /** What was not drawn: "SVG picture (the file cannot be read)", "video layer (decode failed)", ... */
+  /** What was not drawn: "SVG picture text (left out: ...)", "video layer (decode failed)", ... */
   unsupported: Array<string>
-  /** What was drawn another way than asked: "SVG picture text (left out: ...)", ... */
+  /** What was drawn, another way than asked: "synthetic bold (Skia's own amount)", ... */
   approximated: Array<string>
 }
 
