@@ -11,6 +11,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - Page `fetch` and `XMLHttpRequest` replies arrive in the order the page asked for them, not the order the disk finished the reads, so a page that appends per reply lays out the same on every run and worker.
 - A frame waits while a worker awaits `WebAssembly.compile` or `instantiate` (three.js's `DRACOLoader`) or a `crypto.subtle` call, so the first frames are no longer read before the worker's reply.
 - An error a React error boundary catches no longer fails the frame: the fallback is drawn and the error is reported as a page error.
+- Studio timeline thumbnails are no longer kept by the browser across launches: after a restart, or another project on the same port, the timeline showed the earlier pictures.
 
 ## 0.4.0 (2026-12-13)
 

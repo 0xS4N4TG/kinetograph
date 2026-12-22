@@ -1429,8 +1429,8 @@ rendered, so a whole timeline is the union over frames; two entries with one `ke
 - **Thumbnails.** `/api/thumbnail` draws a small JPEG of a frame for the timeline's clips through the preview worker,
   one at a time and only once no preview frame has been asked for in 250 ms, so playback and scrubbing never wait for
   one. Thumbnails are kept (400, by the build they were drawn from, composition, frame, props and size). The answer's
-  `X-Build` is the build drawn; when it is the `build` the address names, the answer is `immutable`, else `no-store`
-  (the project was rebuilt while it waited).
+  `X-Build` is the build drawn; when it is the `build` the address names, the answer is `no-cache` with an `ETag` of
+  this launch and build (answered `304` without drawing), else `no-store` (the project was rebuilt while it waited).
 - **Chat.** The server keeps the conversation with the coding agent (the user's messages, what the agent sent, the
   permissions answered). When the window that began it closes, the agent waits 30 s (`agentReclaimMs`) for it to come
   back: the next window to connect takes it over and is sent `agent.history`, which the chat replays. Starting over,
