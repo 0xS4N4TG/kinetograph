@@ -74,7 +74,12 @@ impl Own {
             "transform" => set(&mut self.transform, "transform", map)?,
             "opacity" => set(&mut self.opacity, "opacity", map)?,
             "blendMode" => set(&mut self.blend_mode, "blendMode", map)?,
-            "effects" => set(&mut self.effects, "effects", map)?,
+            "effects" => {
+                if self.effects.is_some() {
+                    return Err(de::Error::duplicate_field("effects"));
+                }
+                self.effects = Some(map.next_value::<Effects>()?.0);
+            }
             "clip" => set(&mut self.clip, "clip", map)?,
             "mask" => set(&mut self.mask, "mask", map)?,
             "matte" => set(&mut self.matte, "matte", map)?,
@@ -138,27 +143,80 @@ impl<'de> Visitor<'de> for LayerVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Layer, A::Error> {
         let mut own = Own::default();
-        // The kind's keys that come before `type`.
-        let mut early: Vec<(String, Value)> = Vec::new();
-        while let Some(Key(key)) = map.next_key()? {
-            if key == "type" {
-                let Key(name) = map.next_value()?;
-                let rest = Rest {
-                    map: &mut map,
-                    own: &mut own,
-                    early: early.into_iter(),
-                    pending: None,
-                    de: PhantomData,
-                };
-                let kind = kind(&name, MapAccessDeserializer::new(rest))?;
-                return own.into_layer(kind);
-            }
-            if !own.read(&key, &mut map)? {
-                early.push((key.into_owned(), map.next_value()?));
-            }
+        match read_kind(&mut map, &mut own) {
+            Ok(kind) => own.into_layer(kind),
+            Err(e) => Err(match &own.id {
+                Some(id) => name_layer(id, e),
+                None => e,
+            }),
         }
-        Err(de::Error::missing_field("type"))
     }
+}
+
+/// A layer's effects. Each is read from its JSON value, so an error names the effect: `grain: missing field `seed``.
+struct Effects(Vec<Effect>);
+
+impl<'de> Deserialize<'de> for Effects {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Effects, D::Error> {
+        Vec::<Value>::deserialize(d)?
+            .into_iter()
+            .map(|value| {
+                let name = value
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("effect")
+                    .to_owned();
+                Effect::deserialize(value).map_err(|e| de::Error::custom(format!("{name}: {e}")))
+            })
+            .collect::<Result<_, _>>()
+            .map(Effects)
+    }
+}
+
+/// `e`, said of the layer `id` (`layer "$0": grain: missing field `seed``), unless it already names a layer: ids are
+/// unique, so the innermost layer is enough. The parser adds the position again where the layer's error surfaces.
+fn name_layer<E: de::Error>(id: &str, e: E) -> E {
+    let message = e.to_string();
+    if message.starts_with("layer \"") {
+        return e;
+    }
+    E::custom(format!("layer {id:?}: {}", without_position(&message)))
+}
+
+/// `message` without the position serde_json ends it with: ` at line 1 column 296`.
+fn without_position(message: &str) -> &str {
+    let Some(i) = message.rfind(" at line ") else {
+        return message;
+    };
+    let numbers: Vec<&str> = message[i + 9..].split(" column ").collect();
+    if numbers.len() == 2 && numbers.iter().all(|n| n.parse::<u64>().is_ok()) {
+        &message[..i]
+    } else {
+        message
+    }
+}
+
+/// Reads a layer's keys into `own` and returns its kind.
+fn read_kind<'de, A: MapAccess<'de>>(map: &mut A, own: &mut Own) -> Result<LayerKind, A::Error> {
+    // The kind's keys that come before `type`.
+    let mut early: Vec<(String, Value)> = Vec::new();
+    while let Some(Key(key)) = map.next_key()? {
+        if key == "type" {
+            let Key(name) = map.next_value()?;
+            let rest = Rest {
+                map,
+                own,
+                early: early.into_iter(),
+                pending: None,
+                de: PhantomData,
+            };
+            return kind(&name, MapAccessDeserializer::new(rest));
+        }
+        if !own.read(&key, map)? {
+            early.push((key.into_owned(), map.next_value()?));
+        }
+    }
+    Err(de::Error::missing_field("type"))
 }
 
 /// The kind named `name`, read from `d`.
@@ -288,5 +346,18 @@ mod tests {
             let msg = layer(json).unwrap_err();
             assert!(msg.contains(want), "{json}: {msg}");
         }
+    }
+
+    #[test]
+    fn names_the_innermost_layer_and_the_effect_of_an_error() {
+        let msg = layer(
+            r#"{"id": "$0", "type": "group", "children": [{"id": "$0.1", "type": "shape",
+                "shape": {"kind": "rect", "width": 1, "height": 1}, "effects": [{"type": "blur"}]}]}"#,
+        )
+        .unwrap_err();
+        assert!(
+            msg.starts_with("layer \"$0.1\": blur: missing field `radius` at line "),
+            "{msg}"
+        );
     }
 }

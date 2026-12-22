@@ -2727,6 +2727,17 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_effect_field_names_the_layer_and_the_effect() {
+        let msg = scene_with(r#""effects": [{"type": "grain", "amount": 0.1}],"#)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            msg.starts_with("invalid scene: layer \"box\": grain: missing field `seed` at line "),
+            "{msg}"
+        );
+    }
+
+    #[test]
     fn rejects_bad_grain_naming_the_layer() {
         let grain = |fields: &str| {
             scene_with(&format!(r#""effects": [{{"type": "grain", {fields}}}],"#))
@@ -2751,7 +2762,7 @@ mod tests {
             );
         }
         // The seed is required, and must be an integer, so the JSON parser
-        // rejects these (without a layer id).
+        // rejects these.
         assert!(grain(r#""amount": 0.1"#).contains("seed"));
         assert!(grain(r#""seed": 3"#).contains("amount"));
         assert!(grain(r#""amount": 0.1, "seed": 1.5"#).contains("invalid type"));

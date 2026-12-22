@@ -21,6 +21,7 @@ Kinetograph is in beta, so APIs can still change between versions.
 - A project that makes an `AudioWorkletNode` in an `onFrame` callback no longer hangs at "mixing audio" (or in `audio analyze`).
 - Web Animations that finished and no longer show are dropped: a `fill: 'forwards'` animation fully replaced by later ones gets `replaceState: 'removed'` and a `remove` event, so a page that animates on every update no longer slows down over a long render.
 - `<Text3D>` and `<Extrude>` keep their shape at small sizes: "%" no longer loses its slash and "A" its leg below about size 0.5 (#202).
+- A scene field the engine cannot read names its layer and effect: ``layer "$0": grain: missing field `seed` ``, not only a position in the serialised scene (#199).
 
 ## 0.4.0 (2026-12-13)
 
