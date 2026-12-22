@@ -300,6 +300,11 @@ export function createSceneRoot(options: EmitOptions = {}): SceneRoot {
       options.onError?.(value);
     }
   };
+  // An error a boundary caught is not the frame's: React draws the boundary's fallback. It is said on `console.error`,
+  // as react-dom says it, which makes it a page error of the frame.
+  const caught = (value: unknown): void => {
+    console.error(`${value instanceof Error ? `${value.name}: ${value.message}` : String(value)} (caught by an error boundary, which drew its fallback)`);
+  };
   const root = reconciler.createContainer(
     container,
     ConcurrentRoot,
@@ -308,7 +313,7 @@ export function createSceneRoot(options: EmitOptions = {}): SceneRoot {
     null,
     'kg',
     remember,
-    remember,
+    caught,
     remember,
     () => {},
     null,

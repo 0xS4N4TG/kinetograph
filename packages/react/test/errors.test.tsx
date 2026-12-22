@@ -1,5 +1,5 @@
-import { createElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { Component, createElement, type ReactNode } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 import { Camera, createSceneRoot, Layer, Rect, Text } from '../src/index.js';
 import { at, renderAt } from './harness.js';
 
@@ -126,5 +126,51 @@ describe('recovery', () => {
       expect(() => root.render(at(<Layer>oops</Layer>))).toThrow('Raw text "oops"');
     }
     root.unmount();
+  });
+});
+
+describe('an error boundary', () => {
+  class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+    override state = { failed: false };
+    static getDerivedStateFromError(): { failed: boolean } {
+      return { failed: true };
+    }
+    override render(): ReactNode {
+      return this.state.failed ? <R id="fallback" /> : this.props.children;
+    }
+  }
+  const Widget = (): ReactNode => {
+    throw new Error('widget broke');
+  };
+
+  it('draws its fallback and reports the error it caught, as react-dom does', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const tree = renderAt(
+        <>
+          <R id="kept" />
+          <Boundary>
+            <Widget />
+          </Boundary>
+        </>,
+      );
+      expect(tree.layers.map((layer) => layer.id)).toEqual(['kept', 'fallback']);
+      expect(logged.mock.calls.map((call: unknown[]) => call[0])).toEqual(['Error: widget broke (caught by an error boundary, which drew its fallback)']);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('does not catch for the rest of the tree: an error outside it still fails the frame', () => {
+    expect(() =>
+      renderAt(
+        <>
+          <Boundary>
+            <R />
+          </Boundary>
+          <Widget />
+        </>,
+      ),
+    ).toThrow('widget broke');
   });
 });
