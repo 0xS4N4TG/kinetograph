@@ -5,11 +5,35 @@ description: What changed in each Kinetograph release.
 
 Kinetograph is in beta, so APIs can still change between versions. The same list is in `CHANGELOG.md` at the root of the repo.
 
-## Unreleased
+## 0.4.1 (2026-12-23)
 
 ### Added
 
 - `<ImageSequence>` draws a numbered image sequence (`shot_####.png`) one file per frame, with `startNumber` (default 1), `trimBefore`, `trimAfter` and `loop`; a missing frame is reported, and `--strict` fails it (#181).
+
+### Fixed
+
+- A page handler that throws in an image's `onload` or `onerror`, a `<video>` or `<audio>` event, an `XMLHttpRequest` listener, a Web Animation's `finish`, `remove` or `cancel` event, or a `document` or `window` listener is reported as a page error (`Uncaught ...`) and the render goes on; it used to end the process.
+- Page `fetch` and `XMLHttpRequest` replies arrive in the order the page asked for them, not the order the disk finished the reads, so a page that appends per reply lays out the same on every run and worker.
+- A frame waits while a worker awaits `WebAssembly.compile` or `instantiate` (three.js's `DRACOLoader`) or a `crypto.subtle` call, so the first frames are no longer read before the worker's reply.
+- An error a React error boundary catches no longer fails the frame: the fallback is drawn and the error is reported as a page error.
+- Studio timeline thumbnails are no longer kept by the browser across launches: after a restart, or another project on the same port, the timeline showed the earlier pictures.
+- A `Date` subclass constructed with no arguments (`class TZDate extends Date { constructor() { super(); } }`, as `@date-fns/tz` does) keeps its class, and `new someDate.constructor()` reads the frame's time instead of the wall clock.
+- Page code runs in UTC with en-US as the default locale, so `new Date().getFullYear()`, `toLocaleString()` and `Intl` formats no longer follow the machine's time zone and locale; a locale or `timeZone` the code names is still used.
+- A project that makes an `AudioWorkletNode` in an `onFrame` callback no longer hangs at "mixing audio" (or in `audio analyze`).
+- Web Animations that finished and no longer show are dropped: a `fill: 'forwards'` animation fully replaced by later ones gets `replaceState: 'removed'` and a `remove` event, so a page that animates on every update no longer slows down over a long render.
+- `<Text3D>` and `<Extrude>` keep their shape at small sizes: "%" no longer loses its slash and "A" its leg below about size 0.5 (#202).
+- A scene field the engine cannot read names its layer and effect: ``layer "$0": grain: missing field `seed` ``, not only a position in the serialised scene (#199).
+- What the renderer does not draw (an SVG picture's text, a video that fails to decode, an `feImage` too large for its texture) fails `--strict` and is in the compat report, frame by frame; what it only approximates (film grain, luminance masks, synthetic bold) is a warning and does not fail `--strict` (`Renderer.takeLeftOut`).
+- Rive files with pictures render whatever the working directory: the pictures go under the home folder by an absolute path, not a relative `.cache` in the project; with no home folder the frame fails with a clear error.
+- The first parallel render of a `<Lottie animationData>` or an RN-Skia `<Canvas>` on a cold cache no longer fails with `ENOENT`: each render worker writes the cache file under a temporary name of its own.
+- A `Renderer` that is kept can `still()` then `render()`, render twice, or draw after a failed or aborted video; these failed with "a frame was repeated before any frame was sent" or "a repeated frame's pixels are gone".
+- The compositor keeps turbulence tables for at most 64 seeds between frames, so a `displace` or `feTurbulence` seed that follows the frame no longer adds a GPU buffer every frame.
+- The RN-Skia addon keeps picture files up to 256 MB between frames, past it only those the last frame drew, so a `useImage` picture per frame no longer piles up in each worker.
+- The inline SVG paint cache is bounded by bytes (64 MB a thread), keeping only the last frame's paints past it, so an SVG that changes every frame no longer holds several GB per worker.
+- libx264 and libx265 encode at a fixed thread count, and the external ffmpeg gets it as `-threads`, so the encoded video no longer depends on the machine's core count.
+- RN-Skia `<Text>`, `<TextPath>` and `<Paragraph>` draw unhinted glyphs with linear metrics, as the main painter does, so glyphs and line breaks no longer differ between operating systems.
+- Two WebGL layers of the same size in one frame each keep their own picture: passes that read the shared drawing buffer are submitted before the next layer's pixels overwrite it.
 
 ## 0.4.0 (2026-12-13)
 

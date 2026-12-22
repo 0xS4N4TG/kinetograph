@@ -3,7 +3,7 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
-## Unreleased
+## 0.4.1 (2026-12-23)
 
 ### Added
 
