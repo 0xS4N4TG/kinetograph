@@ -10,6 +10,7 @@ import { srcsetCandidate } from '../request/srcset.js';
 import { isDomElement, isSvgTag } from '../request/tags.js';
 import type { DomNode } from '../types.js';
 import { addonFunction, hasAddonFunction } from '../addon.js';
+import { callHandler } from './event-target.js';
 import { MediaPlayer, canPlayType } from './media.js';
 import { CANVAS_SOURCE, VIDEO_FRAME, fontKey, type CanvasContext2D, type CanvasPicture, type VideoFrameSource, type WebGLContext } from '@kinetographdev/scene';
 import type { GlRecorder } from './canvas.js';
@@ -1358,13 +1359,15 @@ export class DomElement extends DomNodeBase {
         load.size = result.size;
         load.finish('loaded', '');
       }
-      const type = load.state === 'loaded' ? 'load' : 'error';
-      const event = new Event(type);
-      Object.defineProperties(event, { target: { value: this }, currentTarget: { value: this } });
-      const handler = (this as unknown as Record<string, unknown>)[`on${type}`];
-      if (typeof handler === 'function') handler.call(this, event);
-      this.dispatchEvent(event);
+      this.fire(load.state === 'loaded' ? 'load' : 'error');
     });
+  }
+  /** An event the engine fires after the script's task (a load, a media event): a handler or listener that throws is reported, as a browser does, and the rest run. */
+  private fire(type: string): void {
+    const event = new Event(type);
+    Object.defineProperties(event, { target: { value: this }, currentTarget: { value: this } });
+    callHandler((this as unknown as Record<string, unknown>)[`on${type}`], this, event);
+    for (const listener of [...(this.listeners.get(type) ?? [])]) callHandler(listener, this, event);
   }
   // `<video>` and `<audio>`: a player on the virtual clock (media.ts); the file's header gives the size and duration.
   private get isMedia(): boolean {
@@ -1377,13 +1380,7 @@ export class DomElement extends DomNodeBase {
     if (player === undefined) {
       player = new MediaPlayer({
         kind: this.host.type as 'video' | 'audio',
-        dispatch: (type) => {
-          const event = new Event(type);
-          Object.defineProperties(event, { target: { value: this }, currentTarget: { value: this } });
-          const handler = (this as unknown as Record<string, unknown>)[`on${type}`];
-          if (typeof handler === 'function') handler.call(this, event);
-          this.dispatchEvent(event);
-        },
+        dispatch: (type) => this.fire(type),
         candidates: () => this.mediaCandidates(),
         resolve: (src) => (/^(https?|wss?|ftp):\/\//i.test(src) ? null : projectFileOf(src)),
         probe: (file) => this.probeFile(file),
