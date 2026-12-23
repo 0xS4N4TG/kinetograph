@@ -42,6 +42,10 @@ Kinetograph is in beta, so APIs can still change between versions.
 - RN-Skia `<Text>`, `<TextPath>` and `<Paragraph>` draw unhinted glyphs with linear metrics, as the main painter does, so glyphs and line breaks no longer differ between operating systems.
 - Two WebGL layers of the same size in one frame each keep their own picture: passes that read the shared drawing buffer are submitted before the next layer's pixels overwrite it.
 
+### Fixed
+
+- `loadFont` from `@remotion/fonts` now preserves both ends of a variable font's weight range. Previously, `weight: '300 800'` registered only weight 300.
+
 ## 0.4.0 (2026-12-13)
 
 ### Added
