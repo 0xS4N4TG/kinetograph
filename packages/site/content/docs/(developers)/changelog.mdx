@@ -5,6 +5,16 @@ description: What changed in each Kinetograph release.
 
 Kinetograph is in beta, so APIs can still change between versions. The same list is in `CHANGELOG.md` at the root of the repo.
 
+## 0.4.3 (2026-12-23)
+
+### Fixed
+
+- `loadFont` from `@remotion/fonts` keeps both ends of a variable font's weight range: `weight: '300 800'` registered only weight 300 (#217).
+- `new FontFace(family, 'url(file:///…)')` reads the file the URL names, as `loadFont` does; it was opened as a relative path, so the face was never registered (#177).
+- A render worker keeps at most 256 MiB of decoded pictures beyond those of the frame it draws, so a slideshow over many pictures no longer grows by every picture it shows (#205).
+- A canvas that puts new `ImageData` pixels every frame keeps at most 64 MiB of those pictures beyond what the last frame drew, instead of one per frame drawn (#205).
+- A Lottie drawn at a new size every frame (a zoom) keeps at most 64 MiB of painted frames beyond what the last frame drew, instead of one per size drawn (#205).
+
 ## 0.4.2 (2026-12-23)
 
 ### Fixed
