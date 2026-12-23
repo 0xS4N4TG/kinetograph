@@ -1,6 +1,6 @@
 {
   "name": "@kinetographdev/gsap",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "GSAP for Kinetograph: a paused timeline seeked to the frame, so a frame looks the same alone or in sequence",
   "license": "Apache-2.0",
   "repository": {

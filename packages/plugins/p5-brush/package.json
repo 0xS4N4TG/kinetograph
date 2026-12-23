@@ -1,6 +1,6 @@
 {
   "name": "@kinetographdev/p5-brush",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "p5.brush for Kinetograph: a canvas that reseeds the brush and redraws from the frame number",
   "license": "Apache-2.0",
   "repository": {
