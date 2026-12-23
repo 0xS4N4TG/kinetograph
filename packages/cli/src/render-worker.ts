@@ -14,7 +14,7 @@ import { ProfileLog, now, profiling, takeAddon, takeJs } from './profile.js';
 import { scaleScene } from './scenes.js';
 import { openSource, type FrameOutput, type WorkerSpec } from './source.js';
 import { nowMs } from './time.js';
-import { whileKept, type WorkerGate } from './worker-gate.js';
+import { leaveWhenAsked, whileKept, type WorkerGate } from './worker-gate.js';
 
 /** What a worker is started with: enough to open the project and make its renderer before the render says what to draw. */
 export interface WorkerStart {
@@ -72,6 +72,7 @@ const port = parentPort!;
 const post = (message: FromWorker, transfer: ArrayBuffer[] = []): void => port.postMessage(message, transfer);
 
 const { spec, devReact, preferredEffectBackend, gate } = workerData as WorkerStart & { gate: WorkerGate };
+leaveWhenAsked(gate);
 setDawnStarter((start) => whileKept(gate, start, () => process.exit()));
 setPreferredEffectBackend(preferredEffectBackend);
 // React reads this when the bundle imports it, which `openSource` below does.

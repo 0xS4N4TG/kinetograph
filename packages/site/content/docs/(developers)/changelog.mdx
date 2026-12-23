@@ -9,6 +9,7 @@ Kinetograph is in beta, so APIs can still change between versions. The same list
 
 ### Fixed
 
+- A render with several workers that uses WebGPU no longer ends now and then with `FATAL ERROR: Error::ThrowAsJavaScriptException napi_throw` as it finishes: 0.4.1 fixed this for the start of a worker only.
 - `KINETOGRAPH_SKIA_CPU=1` on Linux and Windows no longer opens the machine's GPU driver: the renderer and WebGL run on the SwiftShader in the platform package, and WebGPU on the built-in layer. When the renderer crashes or hangs, `kinetograph doctor` checks whether this mode starts (#141, #153).
 
 ## 0.4.3 (2026-12-23)
