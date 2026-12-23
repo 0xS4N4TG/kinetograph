@@ -3,6 +3,16 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## 0.4.3 (unreleased)
+
+### Fixed
+
+- `loadFont` from `@remotion/fonts` keeps both ends of a variable font's weight range: `weight: '300 800'` registered only weight 300 (#217).
+- `new FontFace(family, 'url(file:///…)')` reads the file the URL names, as `loadFont` does; it was opened as a relative path, so the face was never registered (#177).
+- A render worker keeps at most 256 MiB of decoded pictures beyond those of the frame it draws, so a slideshow over many pictures no longer grows by every picture it shows (#205).
+- A canvas that puts new `ImageData` pixels every frame keeps at most 64 MiB of those pictures beyond what the last frame drew, instead of one per frame drawn (#205).
+- A Lottie drawn at a new size every frame (a zoom) keeps at most 64 MiB of painted frames beyond what the last frame drew, instead of one per size drawn (#205).
+
 ## 0.4.2 (2026-12-23)
 
 ### Fixed
@@ -41,10 +51,6 @@ Kinetograph is in beta, so APIs can still change between versions.
 - libx264 and libx265 encode at a fixed thread count, and the external ffmpeg gets it as `-threads`, so the encoded video no longer depends on the machine's core count.
 - RN-Skia `<Text>`, `<TextPath>` and `<Paragraph>` draw unhinted glyphs with linear metrics, as the main painter does, so glyphs and line breaks no longer differ between operating systems.
 - Two WebGL layers of the same size in one frame each keep their own picture: passes that read the shared drawing buffer are submitted before the next layer's pixels overwrite it.
-
-### Fixed
-
-- `loadFont` from `@remotion/fonts` now preserves both ends of a variable font's weight range. Previously, `weight: '300 800'` registered only weight 300.
 
 ## 0.4.0 (2026-12-13)
 
