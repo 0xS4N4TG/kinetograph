@@ -35,7 +35,7 @@ calls it lazily and caches by tree generation.
 `crates/dom/src/request.rs` is the contract. In short:
 
 - `IslandRequest { root: DomNode, stylesheets, viewport, fonts, baseDir, publicDir?, time, path, history? }` (`history`: earlier tree states, for CSS transitions, §7.12).
-- `DomNode` = `element { tag, path, attrs, style, children }` | `text { text }` | `native { path, width?, height? }`.
+- `DomNode` = `element { tag, path, attrs, style, children }` | `text { text }` | `native { path, width?, height?, overlay?, img? }`.
   `style` is CSS declaration text (`width: 10px; opacity: 0.5`), serialized by TS with React's rules.
 - `IslandOutput { layers: LayerJson[], unsupported: Unsupported[], camera }`, the shape of `IslandResult`.
   A `{"type": "native", "path", "x", "y", "width", "height"}` layer marks where a native element's layers go.
@@ -172,7 +172,8 @@ What the TypeScript side does around the addon. Code is under `packages/compat`,
   replaces it with `emitNative`'s layers moved there (the layer's own `x`/`y` are an offset from the box, its anchor
   shifts it, as before), at any depth. A native element that makes no layer (`<Camera>`, `<Audio>`) is dropped. A
   `<Layer>`, shape, canvas, 3D scene or video is an overlay (absolute, at the corner of its positioned ancestor, no room
-  in the flow); an `<Image>`, GIF, Lottie, `<GlslShader>` and text are in the flow, a replaced box of their own size.
+  in the flow); an `<Image>`, GIF, Lottie, `<GlslShader>` and text are in the flow, a block box of their own size. An
+  `<Img>` drawn as an image layer is laid out as an `img` (`img: true`): inline, on the baseline, with the sheets' `img` rules.
 - **Top-level layers** of an island get `layoutItem: { position: 'absolute' }`, so a native flex parent does not
   place them again.
 - **`fonts`** is `getFonts()` as it is: keys are the scene's `fontKey`s (`Inter`, `Inter:800`, `Inter:400i`), not the

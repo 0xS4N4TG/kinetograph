@@ -154,6 +154,8 @@ export interface ImageProps extends CommonProps {
   fit?: 'fill' | 'contain' | 'cover';
   /** `nearest` keeps hard pixel edges when the picture is scaled (CSS `image-rendering: pixelated`). Default `linear`. */
   sampling?: 'linear' | 'nearest';
+  /** @internal Set by `<Img>`: among DOM elements its box is laid out as the `img` it is in Remotion. */
+  domImg?: boolean;
 }
 
 export interface NoiseProps extends CommonProps {

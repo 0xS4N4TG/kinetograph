@@ -53,6 +53,8 @@ impl Present {
                 for child in children {
                     walk(child, present);
                 }
+            } else if let DomNode::Native { img: true, .. } = node {
+                present.tags.insert("img".to_string());
             }
         }
         for tree in trees {
@@ -524,5 +526,12 @@ mod tests {
         assert!(!moves(r".\31 0 { transition: opacity 1s }", &["1"]));
         assert!(!moves("/* .flex { transition: all 1s } */ .flex { color: red }", &["flex"]));
         assert!(moves(".a { content: '}'; transition: all 1s }", &["a"]));
+    }
+    #[test]
+    fn the_box_of_an_img_is_an_img() {
+        let native = |img| DomNode::Native { path: "$0".into(), width: None, height: None, overlay: false, img };
+        let sheet = ["img { transition: opacity 1s }".to_string()];
+        assert!(sheets_move(&sheet, &[&native(true)]));
+        assert!(!sheets_move(&sheet, &[&native(false)]));
     }
 }

@@ -20,6 +20,17 @@ fn tile() -> String {
         .into_owned()
 }
 
+/// The first `native` placeholder in `layers`, at any depth.
+fn placeholder_in(layers: &[serde_json::Value]) -> Option<&serde_json::Value> {
+    layers.iter().find_map(|l| {
+        if l["type"] == "native" {
+            Some(l)
+        } else {
+            placeholder_in(l["children"].as_array().map_or(&[], |c| c.as_slice()))
+        }
+    })
+}
+
 #[test]
 fn a_native_element_leaves_a_placeholder_where_its_layers_go() {
     let native = json!({ "kind": "native", "path": "$0.1", "width": 120.0, "height": 40.0 });
@@ -37,22 +48,54 @@ fn a_native_element_leaves_a_placeholder_where_its_layers_go() {
     let parsed = common::parse(&req);
     let island = document::resolve(&parsed).expect("resolves");
     let out = paint(&island.doc, &parsed);
-    fn find(layers: &[serde_json::Value]) -> Option<&serde_json::Value> {
-        layers.iter().find_map(|l| {
-            if l["type"] == "native" {
-                Some(l)
-            } else {
-                find(l["children"].as_array().map_or(&[], |c| c.as_slice()))
-            }
-        })
-    }
     let placeholder =
-        find(&out.layers).unwrap_or_else(|| panic!("no placeholder in {:?}", out.layers));
+        placeholder_in(&out.layers).unwrap_or_else(|| panic!("no placeholder in {:?}", out.layers));
     assert_eq!(placeholder["path"], "$0.1");
     assert_eq!(placeholder["x"], 35);
     assert_eq!(placeholder["y"], 55);
     assert_eq!(placeholder["width"], 120);
     assert_eq!(placeholder["height"], 40);
+}
+
+/// A stacking context that only has a place is dropped and its children moved (`flatten_plain_group`, `opt`): a
+/// placeholder is moved by its own `x` and `y`, the only place the TS side reads (#218).
+#[test]
+fn a_native_element_keeps_the_offset_of_the_contexts_around_it() {
+    for (outer, inner) in [
+        ("", "transform:translateY(0px)"),
+        ("", "transform:scale(1)"),
+        ("", "transform:scale(0.99999999)"),
+        ("z-index:1", ""),
+        ("z-index:1", "transform:scale(1)"),
+        ("isolation:isolate", ""),
+        ("will-change:transform", ""),
+    ] {
+        // In the flow (an image, a shader, a text box) and over it (a shape, a canvas, a video, a 3D scene).
+        for overlay in [false, true] {
+            let native = json!({ "kind": "native", "path": "$0.0.0.0", "width": 200.0, "height": 200.0, "overlay": overlay });
+            let req = request(el(
+                "div",
+                "$0",
+                "position:absolute;inset:0",
+                vec![el(
+                    "div",
+                    "$0.0",
+                    &format!("position:absolute;left:500px;top:300px;{outer}"),
+                    vec![el("div", "$0.0.0", inner, vec![native])],
+                )],
+            ));
+            let parsed = common::parse(&req);
+            let island = document::resolve(&parsed).expect("resolves");
+            let out = paint(&island.doc, &parsed);
+            let placeholder = placeholder_in(&out.layers).expect("a placeholder");
+            assert_eq!(
+                (&placeholder["x"], &placeholder["y"], placeholder.get("transform")),
+                (&json!(500), &json!(300), None),
+                "outer {outer:?}, inner {inner:?}, overlay {overlay}: {:?}",
+                out.layers
+            );
+        }
+    }
 }
 
 /// Papercut's props sit in `width: 0; height: 0` wrappers and a `Paper` div

@@ -14,7 +14,7 @@ export { parseSrcset, sourceSize, srcsetCandidate } from './srcset.js';
 export type RequestNode =
   | { kind: 'element'; tag: string; path: string; attrs: Record<string, string>; style: string; children: RequestNode[] }
   | { kind: 'text'; text: string }
-  | { kind: 'native'; path: string; width?: number; height?: number; overlay?: true };
+  | { kind: 'native'; path: string; width?: number; height?: number; overlay?: true; img?: true };
 
 /** `Snapshot` of `crates/dom/src/request.rs`: the island's tree as it was at `time` seconds. */
 export interface IslandSnapshotJson {
@@ -69,6 +69,8 @@ export interface BuildOptions {
   nativeSize?(node: ElementNode): { width?: number; height?: number };
   /** Whether a native element lies over its siblings, at the corner of its containing block, instead of taking its box in the flow. */
   nativeOverlay?(node: ElementNode): boolean;
+  /** Whether a native element's box is laid out as an `img` (inline, on the baseline) instead of as a block. */
+  nativeImg?(node: ElementNode): boolean;
   /** The text of a local `<link rel="stylesheet" href>`; null when it is not a local file. */
   readStylesheet?(href: string): string | null;
 }
@@ -189,6 +191,7 @@ export function buildIslandRequest(root: ElementNode, options: BuildOptions): Bu
         if (size.width !== undefined) native.width = size.width;
         if (size.height !== undefined) native.height = size.height;
         if (options.nativeOverlay?.(child)) native.overlay = true;
+        if (options.nativeImg?.(child)) native.img = true;
         out.push(native);
       }
     }

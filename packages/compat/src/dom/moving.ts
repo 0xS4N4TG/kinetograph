@@ -19,6 +19,7 @@ const WRAPPER_TAGS = ['html', 'head', 'body', 'div', 'style', 'kg-native'];
 function presentIn(trees: readonly RequestNode[]): Present {
   const present: Present = { classes: new Set(), ids: new Set(), tags: new Set(WRAPPER_TAGS) };
   const walk = (node: RequestNode): void => {
+    if (node.kind === 'native' && node.img) present.tags.add('img');
     if (node.kind !== 'element') return;
     present.tags.add(node.tag.toLowerCase());
     const cls = node.attrs.class;

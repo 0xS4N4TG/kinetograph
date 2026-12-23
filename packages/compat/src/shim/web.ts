@@ -6,7 +6,7 @@
 import { ErrorEventShim, KeyboardEventShim, MouseEventShim, PointerEventShim, ProgressEventShim, UIEventShim, WheelEventShim } from './events.js';
 import { AnimationEffectShim, AnimationPlaybackEventShim, AnimationShim, AnimationTimelineShim, animationsOf, DocumentTimelineShim, documentTimeline, KeyframeEffectShim } from './animations.js';
 import { readFile } from 'node:fs/promises';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { resolveObjectURL } from 'node:buffer';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -162,6 +162,8 @@ export function projectFileOf(url: string): string | null {
   return resolveProjectFile(decodeURIComponent(url.split(/[?#]/)[0]!));
 }
 
+const imageSizes = new Map<string, { mtimeMs: number; bytes: number; size: { width: number; height: number } | null }>();
+
 /** The pixel size of an image at `src`: a project file, a `data:` URL or an in-memory blob. */
 function imageSizeAt(src: string): { width: number; height: number } | null {
   try {
@@ -174,7 +176,13 @@ function imageSizeAt(src: string): { width: number; height: number } | null {
     }
     const file = projectFileOf(src);
     if (file === null || !existsSync(file)) return null;
-    return imageSizeOfBytes(readFileSync(file));
+    // Asked for every frame an image without a size is laid out in: read again only when the file has changed.
+    const { mtimeMs, size: bytes } = statSync(file);
+    const known = imageSizes.get(file);
+    if (known && known.mtimeMs === mtimeMs && known.bytes === bytes) return known.size;
+    const size = imageSizeOfBytes(readFileSync(file));
+    imageSizes.set(file, { mtimeMs, bytes, size });
+    return size;
   } catch {
     return null;
   }

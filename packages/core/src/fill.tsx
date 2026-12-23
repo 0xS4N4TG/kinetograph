@@ -215,5 +215,5 @@ export function Img({ src, style = {}, width, height, id, className, effects, ef
   if (objectFit === 'fill' || objectFit === 'contain' || objectFit === 'cover') fit = objectFit;
   else if (objectFit === 'scale-down') fit = 'contain';
   else if (objectFit !== undefined) warnOnce('Img', 'objectFit', `"${objectFit}" is not supported, using the default`);
-  return <Image id={id} src={src} width={w} height={h} fit={fit} />;
+  return <Image id={id} src={src} width={w} height={h} fit={fit} domImg />;
 }

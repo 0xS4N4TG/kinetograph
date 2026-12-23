@@ -41,6 +41,7 @@ struct Fields {
     width: Option<Option<f64>>,
     height: Option<Option<f64>>,
     overlay: Option<bool>,
+    img: Option<bool>,
 }
 
 /// Reads the value of `key` into `fields`, for a node of `kind`; a key the kind does not have is skipped.
@@ -76,6 +77,7 @@ impl<'de> DeserializeSeed<'de> for Field<'_> {
             (Kind::Native, "width") => set(&mut f.width, "width", d),
             (Kind::Native, "height") => set(&mut f.height, "height", d),
             (Kind::Native, "overlay") => set(&mut f.overlay, "overlay", d),
+            (Kind::Native, "img") => set(&mut f.img, "img", d),
             _ => IgnoredAny::deserialize(d).map(|_| ()),
         }
     }
@@ -167,6 +169,7 @@ impl<'de> Visitor<'de> for NodeVisitor {
                 width: fields.width.flatten(),
                 height: fields.height.flatten(),
                 overlay: fields.overlay.unwrap_or_default(),
+                img: fields.img.unwrap_or_default(),
             },
         })
     }

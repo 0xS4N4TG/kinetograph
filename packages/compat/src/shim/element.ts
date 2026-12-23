@@ -2150,7 +2150,8 @@ export function setImageSizeReader(fn: (src: string) => { width: number; height:
 export function setImagePictureReader(fn: (src: string) => CanvasPicture | null): void {
   pictureOfImage = fn;
 }
-function imageSize(src: string): { width: number; height: number } | null {
+/** The size in pixels of the image file `src` names, or null when it cannot be read here. */
+export function imageSize(src: string): { width: number; height: number } | null {
   return imageSizeOf(src);
 }
 

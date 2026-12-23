@@ -10,6 +10,7 @@ use super::geom::{Rect, Region};
 use super::images::Source;
 use super::util::{Layer, lp, num, num4};
 use super::{Origin, Painter};
+use crate::document::NATIVE_ATTR;
 
 impl<'a> Painter<'a> {
     /// The picture or video of a replaced element, in its content box.
@@ -29,7 +30,7 @@ impl<'a> Painter<'a> {
 
         // A native `kg-*` element of the TS side: a replaced box whose layers
         // the caller puts where this placeholder is (packages/cli/skills/kinetograph-markup/references/ENGINE.md section 2).
-        if &**tag == "kg-native" {
+        if super::attr(node, NATIVE_ATTR).is_some() {
             let path = self.path_of(node);
             return vec![serde_json::json!({
                 "type": "native",

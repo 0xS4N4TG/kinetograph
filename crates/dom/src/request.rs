@@ -115,6 +115,9 @@ pub enum DomNode {
         /// siblings, as `position: absolute; left: 0; top: 0` does (a layer, a shape, a canvas: things that are
         /// drawn rather than laid out; an image or a text box stays in the flow). Default: false.
         overlay: bool,
+        /// The box is laid out as the `img` the element stands for (an `<Img>`): inline, on the text's baseline, with
+        /// the sheets' rules for `img`. Default: false, a block of its size.
+        img: bool,
     },
 }
 

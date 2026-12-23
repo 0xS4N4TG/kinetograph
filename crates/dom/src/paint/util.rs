@@ -152,7 +152,8 @@ impl Layer {
     }
 }
 
-/// Moves a finished layer by (dx, dy) in its parent.
+/// Moves a finished layer by (dx, dy) in its parent. The placeholder of a native element has its place in its own
+/// `x` and `y`: the TS side puts the element's layers there and reads no transform.
 pub fn shift(layer: &mut Value, dx: f64, dy: f64) {
     if dx == 0.0 && dy == 0.0 {
         return;
@@ -160,15 +161,20 @@ pub fn shift(layer: &mut Value, dx: f64, dy: f64) {
     let Some(obj) = layer.as_object_mut() else {
         return;
     };
-    let t = obj
-        .entry("transform")
-        .or_insert_with(|| Value::Object(Map::new()));
-    if let Value::Object(t) = t {
-        let get = |t: &Map<String, Value>, k: &str| t.get(k).and_then(Value::as_f64).unwrap_or(0.0);
-        let x = get(t, "x") + dx;
-        let y = get(t, "y") + dy;
-        t.insert("x".into(), num(x));
-        t.insert("y".into(), num(y));
+    let place = if obj.get("type").and_then(Value::as_str) == Some("native") {
+        obj
+    } else {
+        let t = obj
+            .entry("transform")
+            .or_insert_with(|| Value::Object(Map::new()));
+        let Value::Object(t) = t else {
+            return;
+        };
+        t
+    };
+    for (key, by) in [("x", dx), ("y", dy)] {
+        let at = place.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+        place.insert(key.into(), num(at + by));
     }
 }
 

@@ -150,6 +150,56 @@ fn native_nodes_are_boxes_of_their_given_size() {
     assert_eq!(bounds(&island, "$0.1"), (5.0, 45.0, 0.0, 0.0));
 }
 
+/// An `<Img>` of a plain size is a native image, laid out as the `img` it is in Remotion (#220): the same boxes as a
+/// real `img` in the same place, whatever the parent.
+#[test]
+fn a_native_img_is_laid_out_as_an_img() {
+    let img = |path: &str, native: bool| {
+        if native {
+            json!({ "kind": "native", "path": path, "width": 100.0, "height": 80.0, "img": true })
+        } else {
+            el_attrs("img", path, json!({ "src": "tests/assets/tile.png" }), "width: 100px; height: 80px", vec![])
+        }
+    };
+    let layout = |style: &str, sheet: &str, before: &str, count: usize, native: bool| {
+        let mut children = vec![text(before)];
+        children.extend((0..count).map(|i| img(&format!("$0.0.{i}"), native)));
+        children.push(el("p", "$0.0.9", "margin: 0; height: 10px", vec![]));
+        let mut req = request(el("div", "$0", "font-family: DM Sans", vec![el("div", "$0.0", style, children)]));
+        req["stylesheets"] = json!([sheet]);
+        let island = resolve(&req);
+        let mut boxes = vec![bounds(&island, "$0.0"), bounds(&island, "$0.0.9")];
+        boxes.extend((0..count).map(|i| bounds(&island, &format!("$0.0.{i}"))));
+        boxes
+    };
+    for (style, sheet, before, count) in [
+        ("width: 400px; text-align: center", "", "", 1),
+        ("width: 400px; text-align: right", "", "", 1),
+        ("width: 400px; text-align: center", "", "beside", 1),
+        ("width: 400px", "", "", 3),
+        ("width: 250px", "", "", 3),
+        ("width: 400px; line-height: 0; text-align: center", "", "", 1),
+        ("width: 400px; display: flex; justify-content: center", "", "", 2),
+        ("width: 400px; height: 300px; display: flex; flex-direction: column; align-items: center", "", "", 2),
+        ("width: 400px; display: grid; grid-template-columns: 1fr 1fr; place-items: center", "", "", 2),
+        ("position: absolute; left: 30px; top: 20px", "", "", 1),
+        // A sheet's rules for `img` reach it (Tailwind's preflight makes every one a block).
+        ("width: 400px; text-align: center", "img { display: block; vertical-align: middle }", "", 2),
+        ("width: 400px", "img { margin: 5px auto; display: block }", "", 1),
+        ("width: 400px", "img { position: absolute; right: 0; bottom: 0 }", "", 1),
+    ] {
+        assert_eq!(
+            layout(style, sheet, before, count, true),
+            layout(style, sheet, before, count, false),
+            "{style:?} {sheet:?} {before:?} x{count}"
+        );
+    }
+    let centred = layout("width: 400px; text-align: center", "", "", 1, true);
+    assert_eq!(centred[2], (150.0, 0.0, 100.0, 80.0));
+    // The line's descent is under the image, which sits on the baseline.
+    assert!(centred[0].3 > 90.0, "{:?}", centred[0]);
+}
+
 #[test]
 fn overlay_natives_leave_the_flow_for_the_corner_of_their_containing_block() {
     // A flow box first, then an overlay: the overlay takes no room and sits at the corner of the positioned root,
