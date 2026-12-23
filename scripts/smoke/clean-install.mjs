@@ -8,7 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const win = process.platform === 'win32';
@@ -30,6 +30,10 @@ if (!fs.existsSync(built)) throw new Error(`${built} is not built`);
 const platformDir = path.join(tmp, 'platform');
 fs.cpSync(path.join(root, 'crates/node/npm', platform), platformDir, { recursive: true });
 fs.copyFileSync(built, path.join(platformDir, nodeFile));
+// The published package also lists its `angle/` files (scripts/copy-legal.mjs adds them when it is assembled): ANGLE and SwiftShader.
+const manifest = path.join(platformDir, 'package.json');
+const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+fs.writeFileSync(manifest, JSON.stringify({ ...pkg, files: [...pkg.files, 'angle/'] }));
 files.push(pack(platformDir));
 for (const dir of ['crates/node', 'packages/scene', 'packages/compat', 'packages/react', 'packages/core', 'packages/audio', 'packages/video-matting', 'packages/cli', 'packages/studio']) {
   files.push(pack(path.join(root, dir)));
@@ -109,13 +113,13 @@ if (!win && process.platform !== 'linux') {
     { cwd: project, encoding: 'utf8', env: { ...env, KINETOGRAPH_SKIA_CPU: '1', KINETOGRAPH_TRACE_START: '1' } },
   );
   const adapters = (cpu.stderr ?? '').split(/\r?\n/).filter((l) => /^kinetograph-trace: \d+ note adapter /.test(l));
-  const ffmpeg = path.join(platformDir, 'bin', win ? 'ffmpeg.exe' : 'ffmpeg');
-  const { stdout: rgb } = spawnSync(ffmpeg, ['-v', 'error', '-i', png, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 24 });
-  const near = (x, y, want) => rgb?.length === 640 * 360 * 3 && want.every((v, i) => Math.abs(rgb[(y * 640 + x) * 3 + i] - v) <= 2);
+  const { decodePng } = await import(pathToFileURL(path.join(root, 'packages/cli/dist/png.js')).href);
+  const image = fs.existsSync(png) ? decodePng(fs.readFileSync(png)) : undefined;
+  const near = (x, y, want) => image?.width === 640 && want.every((v, i) => Math.abs(image.data[(y * 640 + x) * 4 + i] - v) <= 2);
   const drew = near(80, 160, [0xff, 0x5a, 0x36]) && near(500, 300, [0x14, 0x17, 0x1f]);
   const cpuOk = cpu.status === 0 && adapters.length > 0 && adapters.every((l) => l.includes('SwiftShader')) && drew;
   console.log(`KINETOGRAPH_SKIA_CPU=1 on SwiftShader: ${cpuOk ? 'ok' : 'FAILED'}\n${adapters.join('\n')}`);
-  if (!cpuOk) console.error(`exit code ${cpu.status}, signal ${cpu.signal}, picture ${drew ? 'right' : 'wrong or missing'}\n--- stderr (last 40 lines) ---\n${tail(cpu.stderr)}`);
+  if (!cpuOk) console.error(`exit code ${cpu.status}, signal ${cpu.signal}, picture ${drew ? 'right' : 'wrong or missing'}\n--- start-up ---\n${(cpu.stderr ?? '').split(/\r?\n/).filter((l) => / note |create-instance/.test(l)).join('\n')}\n--- stderr (last 40 lines) ---\n${tail(cpu.stderr)}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- KINETOGRAPH_SKIA_CPU=1 on SwiftShader: ${cpuOk ? 'ok' : 'FAILED'}\n`);
   ok = ok && cpuOk;
 }
