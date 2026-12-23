@@ -1,8 +1,8 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { adaptersOf, describeExit, describeFailure, hintFor, interpret, lastStepStarted, parseProbeLines, parseStderr, probeInstall, relevantEnv } from '../src/doctor-probe.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { adaptersOf, cpuModeLine, describeCpuMode, describeExit, describeFailure, hintFor, interpret, lastStepStarted, parseProbeLines, parseStderr, probeInstall, probeWithRetry, relevantEnv } from '../src/doctor-probe.js';
 
 const alive = { status: 0, signal: null, hung: false };
 
@@ -132,12 +132,13 @@ describe('the report lines', () => {
   });
 });
 
+const addon = (body: string): string => {
+  const file = join(mkdtempSync(join(tmpdir(), 'kinetograph-probe-')), 'addon.cjs');
+  writeFileSync(file, body);
+  return file;
+};
+
 describe('probeInstall (a child process loads a stand-in addon)', () => {
-  const addon = (body: string): string => {
-    const file = join(mkdtempSync(join(tmpdir(), 'kinetograph-probe-')), 'addon.cjs');
-    writeFileSync(file, body);
-    return file;
-  };
   const ok = `exports.version = () => '9.9.9'; exports.Renderer = class { backend() { return 'Skia CPU (no GPU found)'; } backendReason() { return null; } };`;
 
   it('reports an addon that loads and a renderer that starts, announcing each stage first', async () => {
@@ -178,5 +179,56 @@ describe('probeInstall (a child process loads a stand-in addon)', () => {
   it('reports an addon that fails to load', async () => {
     const r = await probeInstall(addon(`throw new Error('The specified module could not be found');`), () => {});
     expect(r.addon).toEqual({ loaded: false, error: 'The specified module could not be found' });
+  });
+});
+
+describe('probeWithRetry (the second check, with KINETOGRAPH_SKIA_CPU=1)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  // A renderer that dies as `dies` says unless CPU mode is on with no GPU named, as on a machine whose driver crashes.
+  const crashing = (dies: string): string => addon(`exports.version = () => '9.9.9'; exports.Renderer = class {
+    constructor() {
+      if (process.env.KINETOGRAPH_SKIA_CPU !== '1' || process.env.WGPU_BACKEND) { ${dies} }
+      process.stderr.write('kinetograph-trace: 1 note adapter #0 name="SwiftShader Device"\\n');
+    }
+    backend() { return 'Skia CPU (KINETOGRAPH_SKIA_CPU=1)'; } backendReason() { return null; } };`);
+  const probe = async (file: string, timeoutMs?: number): Promise<{ r: Awaited<ReturnType<typeof probeWithRetry>>; retries: number }> => {
+    let retries = 0;
+    const r = await probeWithRetry(file, () => {}, () => retries++, timeoutMs);
+    return { r, retries };
+  };
+
+  it('says CPU mode works after a crash, keeping the crash', async () => {
+    vi.stubEnv('KINETOGRAPH_SKIA_CPU', '');
+    vi.stubEnv('WGPU_BACKEND', 'vulkan');
+    const { r, retries } = await probe(crashing('process.abort();'));
+    expect(retries).toBe(1);
+    expect(r.failure).toMatchObject({ stage: 'renderer', kind: 'crash' });
+    expect(r.cpuMode).toEqual({ works: true, set: cpuModeLine({ WGPU_BACKEND: 'vulkan' }), renderer: 'Skia CPU (KINETOGRAPH_SKIA_CPU=1)', adapters: ['name="SwiftShader Device"'] });
+    expect(describeCpuMode(r.cpuMode!)).toContain('the renderer starts');
+  });
+
+  it('says it works after a hang, and that it fails too when it does', async () => {
+    vi.stubEnv('KINETOGRAPH_SKIA_CPU', '0');
+    expect((await probe(crashing('for (;;);'), 1500)).r).toMatchObject({ failure: { kind: 'hang' }, cpuMode: { works: true } });
+    const { r } = await probe(addon(`exports.version = () => '9.9.9'; exports.Renderer = class { constructor() { process.abort(); } };`));
+    expect(r.cpuMode).toMatchObject({ works: false, renderer: null, failure: { stage: 'renderer', kind: 'crash' } });
+    expect(describeCpuMode(r.cpuMode!)).toContain('crashed too');
+  });
+
+  it('is not made when the renderer starts, when it throws, or when CPU mode was on already', async () => {
+    vi.stubEnv('KINETOGRAPH_SKIA_CPU', '');
+    const starts = await probe(addon(`exports.version = () => '1'; exports.Renderer = class { backend() { return 'x'; } backendReason() { return null; } };`));
+    const throws = await probe(addon(`exports.version = () => '1'; exports.Renderer = class { constructor() { throw new Error('no adapter'); } };`));
+    vi.stubEnv('KINETOGRAPH_SKIA_CPU', '1');
+    const already = await probe(addon(`exports.version = () => '1'; exports.Renderer = class { constructor() { process.abort(); } };`));
+    for (const { r, retries } of [starts, throws, already]) {
+      expect(retries).toBe(0);
+      expect(r.cpuMode).toBeUndefined();
+    }
+  });
+
+  it('gives the line to set, per platform', () => {
+    expect(cpuModeLine({}, 'linux')).toBe('export KINETOGRAPH_SKIA_CPU=1');
+    expect(cpuModeLine({ WGPU_BACKEND: 'dx12' }, 'win32')).toBe('set KINETOGRAPH_SKIA_CPU=1 (in PowerShell: $env:KINETOGRAPH_SKIA_CPU=1), and unset WGPU_BACKEND');
   });
 });

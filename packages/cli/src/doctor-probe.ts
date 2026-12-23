@@ -39,8 +39,20 @@ export interface ProbeResult {
   failure?: ProbeFailure;
   /** The GPU adapters the renderer found (name, backend, type, vendor and device ids, driver), when it got that far. */
   adapters?: string[];
+  /** The renderer crashed or hung: whether it starts with `KINETOGRAPH_SKIA_CPU=1` (`probeWithRetry`). */
+  cpuMode?: CpuMode;
   /** The last lines of the start-up trace, when something went wrong (`n start|done|note step detail`). */
   trace?: string[];
+}
+
+/** The second check, with `KINETOGRAPH_SKIA_CPU=1`: what started, on which adapters, or how it failed too. */
+export interface CpuMode {
+  works: boolean;
+  /** What to type to use it. */
+  set: string;
+  renderer: string | null;
+  adapters?: string[];
+  failure?: ProbeFailure;
 }
 
 /** One line of the addon's start-up trace. */
@@ -240,7 +252,7 @@ const STDERR_KEPT = 1_000_000;
  * Loads `addonPath` and opens the renderer in a child process. `onStage` is told each stage before it starts, as the
  * child reaches it. Never rejects: a child that crashes or hangs is a result with a `failure`.
  */
-export function probeInstall(addonPath: string, onStage: (stage: Stage) => void, timeoutMs: number = PROBE_TIMEOUT_MS): Promise<ProbeResult> {
+export function probeInstall(addonPath: string, onStage: (stage: Stage) => void, timeoutMs: number = PROBE_TIMEOUT_MS, env: NodeJS.ProcessEnv = process.env): Promise<ProbeResult> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
@@ -249,7 +261,7 @@ export function probeInstall(addonPath: string, onStage: (stage: Stage) => void,
     const child = spawn(process.execPath, ['-e', CHILD, addonPath], {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
-      env: { ...process.env, KINETOGRAPH_TRACE_START: '1', KINETOGRAPH_CRASH_REPORT: '1' },
+      env: { ...env, KINETOGRAPH_TRACE_START: '1', KINETOGRAPH_CRASH_REPORT: '1' },
     });
     const timer = setTimeout(() => {
       hung = true;
@@ -278,4 +290,40 @@ export function probeInstall(addonPath: string, onStage: (stage: Stage) => void,
       resolve(interpret(parseProbeLines(out), { status, signal, hung }, err));
     });
   });
+}
+
+/** The variables that name a GPU backend or adapter, which `KINETOGRAPH_SKIA_CPU=1` gives way to. */
+const NAMES_GPU = ['WGPU_BACKEND', 'WGPU_ADAPTER_NAME'];
+
+/** The line that turns on CPU mode in the shell of `platform`, and what has to be unset for it to count. */
+export function cpuModeLine(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): string {
+  const line = platform === 'win32' ? 'set KINETOGRAPH_SKIA_CPU=1 (in PowerShell: $env:KINETOGRAPH_SKIA_CPU=1)' : 'export KINETOGRAPH_SKIA_CPU=1';
+  const named = NAMES_GPU.filter((n) => env[n]);
+  return named.length === 0 ? line : `${line}, and unset ${named.join(' and ')}`;
+}
+
+/**
+ * `probeInstall`, and when the renderer crashed or hung, once more with `KINETOGRAPH_SKIA_CPU=1` (not when it was set
+ * already). `onRetry` is called before the second check. Each check stops after `timeoutMs`.
+ */
+export async function probeWithRetry(addonPath: string, onStage: (stage: Stage) => void, onRetry: () => void, timeoutMs: number = PROBE_TIMEOUT_MS): Promise<ProbeResult> {
+  const first = await probeInstall(addonPath, onStage, timeoutMs);
+  const cpu = process.env.KINETOGRAPH_SKIA_CPU;
+  if (first.failure?.stage !== 'renderer' || first.failure.kind === 'error' || (cpu && cpu !== '0')) return first;
+  onRetry();
+  const env: NodeJS.ProcessEnv = { ...process.env, KINETOGRAPH_SKIA_CPU: '1' };
+  for (const name of NAMES_GPU) delete env[name];
+  const { renderer, failure, adapters } = await probeInstall(addonPath, () => {}, timeoutMs, env);
+  return {
+    ...first,
+    cpuMode: { works: renderer !== null && failure === undefined, set: cpuModeLine(), renderer, ...(adapters ? { adapters } : {}), ...(failure ? { failure } : {}) },
+  };
+}
+
+/** The report's line for the second check. */
+export function describeCpuMode(cpu: CpuMode): string {
+  if (cpu.works) return `with KINETOGRAPH_SKIA_CPU=1 the renderer starts (${cpu.renderer}; slower). To use it: ${cpu.set}`;
+  const { failure } = cpu;
+  const how = failure === undefined ? 'did not start' : failure.kind === 'error' ? `could not start: ${failure.message}` : `${failure.kind === 'hang' ? 'hung' : 'crashed'} too${failure.code ? `: ${failure.code}` : ''}`;
+  return `with KINETOGRAPH_SKIA_CPU=1 the renderer ${how}${failure?.step ? ` (last start-up step begun: ${failure.step.name})` : ''}`;
 }
