@@ -2339,13 +2339,18 @@ fn built_backends() -> wgpu::Backends {
 /// there is no such adapter (a Windows machine with no Vulkan driver) wgpu may use any backend that has one, Direct3D 12
 /// with its software adapter (WARP) included, and Skia then draws on the CPU (`render/skia/backend.rs`). An explicit
 /// `WGPU_BACKEND` decides alone. wgpu itself takes a software adapter (lavapipe, WARP) when it is the only one.
-/// `Err` says why no device could be opened, for the last backends tried.
+/// `Err` says why no device could be opened, for the last backends tried. `KINETOGRAPH_SKIA_CPU=1` opens SwiftShader
+/// before any of these (`software.rs`), and goes on as without it only when that cannot start.
 async fn new_gpu() -> std::result::Result<(wgpu::Instance, wgpu::Device, wgpu::Queue), String> {
     let tries = match wgpu::Backends::from_env() {
         Some(backends) => vec![backends],
         None if cfg!(target_os = "macos") => vec![wgpu::Backends::default()],
         None => vec![wgpu::Backends::VULKAN, wgpu::Backends::PRIMARY],
     };
+    #[cfg(not(target_os = "macos"))]
+    if let Some(opened) = new_software_gpu().await {
+        return Ok(opened);
+    }
     let mut why = String::from("no backend to try");
     for backends in tries {
         trace::start("create-instance", format_args!("backends={backends:?} built={:?}", built_backends()));
@@ -2360,6 +2365,25 @@ async fn new_gpu() -> std::result::Result<(wgpu::Instance, wgpu::Device, wgpu::Q
         }
     }
     Err(why)
+}
+
+/// The wgpu instance, device and queue on SwiftShader when `KINETOGRAPH_SKIA_CPU=1` asks for it; `None` when it does not,
+/// or when SwiftShader cannot start here, which the start-up trace explains.
+#[cfg(not(target_os = "macos"))]
+async fn new_software_gpu() -> Option<(wgpu::Instance, wgpu::Device, wgpu::Queue)> {
+    let var = |name: &str| std::env::var(name).ok();
+    let (backend, adapter) = (var("WGPU_BACKEND"), var("WGPU_ADAPTER_NAME"));
+    if !crate::software::opens_swiftshader(crate::angle_select::Os::this(), crate::software::cpu_forced(), backend.as_deref(), adapter.as_deref()) {
+        return None;
+    }
+    trace::start("create-instance", format_args!("SwiftShader alone (KINETOGRAPH_SKIA_CPU is set)"));
+    let instance = crate::software::vulkan::instance();
+    trace::done("create-instance", format_args!("{}", instance.as_ref().err().map_or("ok", String::as_str)));
+    let opened = match instance {
+        Ok(instance) => new_device(&instance, wgpu::Backends::VULKAN).await.map(|(device, queue)| (instance, device, queue)),
+        Err(e) => Err(e),
+    };
+    opened.inspect_err(|e| trace::note("software-gpu", format_args!("no SwiftShader, so the machine's own drivers are opened: {e}"))).ok()
 }
 
 /// One adapter as a line of the start-up trace.

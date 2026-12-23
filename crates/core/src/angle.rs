@@ -1540,14 +1540,25 @@ fn no_display(what: &str, device: Device) -> String {
     }
 }
 
-/// Whether the SwiftShader driver and its ICD file are beside libEGL in `dir`.
-fn has_swiftshader(dir: &std::path::Path) -> bool {
-    let driver = if cfg!(windows) {
+/// The file name of the SwiftShader driver.
+fn swiftshader_file_name() -> std::ffi::OsString {
+    if cfg!(windows) {
         "vk_swiftshader.dll".into()
     } else {
         libloading::library_filename("vk_swiftshader")
-    };
-    dir.join(driver).is_file() && dir.join("vk_swiftshader_icd.json").is_file()
+    }
+}
+
+/// Whether the SwiftShader driver and its ICD file are beside libEGL in `dir`.
+fn has_swiftshader(dir: &std::path::Path) -> bool {
+    dir.join(swiftshader_file_name()).is_file() && dir.join("vk_swiftshader_icd.json").is_file()
+}
+
+/// The SwiftShader driver beside libEGL, by its absolute path; `Err` when this install has none.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn swiftshader_driver() -> Result<PathBuf, String> {
+    let driver = library_dir()?.join(swiftshader_file_name());
+    if driver.is_file() { Ok(driver) } else { Err(format!("no SwiftShader at {}", driver.display())) }
 }
 
 fn load() -> Result<Shared, String> {
@@ -1586,7 +1597,7 @@ fn load() -> Result<Shared, String> {
     // The device: the platform's own, else SwiftShader when its files are beside libEGL (a machine with no Vulkan
     // driver or no D3D11 hardware); `KINETOGRAPH_ANGLE_BACKEND` overrides (`angle_select.rs`).
     let backend = std::env::var("KINETOGRAPH_ANGLE_BACKEND").ok();
-    let list = select::candidates(select::Os::this(), backend.as_deref(), has_swiftshader(&dir));
+    let list = select::candidates(select::Os::this(), backend.as_deref(), has_swiftshader(&dir), crate::software::cpu_forced());
     let (device, (display, config), why) = select::pick(&list, backend.as_deref(), |device| {
         // EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE (0x3209) = HARDWARE (0x320A), WARP (0x320B) or SWIFTSHADER (0x3487).
         let (kind, device_type) = match device {

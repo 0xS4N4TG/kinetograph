@@ -3,6 +3,12 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## 0.4.4 (unreleased)
+
+### Fixed
+
+- `KINETOGRAPH_SKIA_CPU=1` on Linux and Windows no longer opens the machine's GPU driver: the renderer and WebGL run on the SwiftShader in the platform package, and WebGPU on the built-in layer. When the renderer crashes or hangs, `kinetograph doctor` checks whether this mode starts (#141, #153).
+
 ## 0.4.3 (unreleased)
 
 ### Fixed
