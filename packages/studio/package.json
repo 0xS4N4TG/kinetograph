@@ -1,6 +1,6 @@
 {
   "name": "@kinetographdev/studio",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "kinetograph studio: a local web server and browser UI whose preview frames the addon renders",
   "license": "Apache-2.0",
   "repository": {
@@ -45,14 +45,14 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "^2.0.2",
-    "@kinetographdev/audio": "0.4.2",
-    "@kinetographdev/core": "0.4.2",
-    "@kinetographdev/native": "0.4.2",
-    "@kinetographdev/scene": "0.4.2",
+    "@kinetographdev/audio": "0.4.3",
+    "@kinetographdev/core": "0.4.3",
+    "@kinetographdev/native": "0.4.3",
+    "@kinetographdev/scene": "0.4.3",
     "ws": "8.22.0"
   },
   "peerDependencies": {
-    "kinetograph": "0.4.2"
+    "kinetograph": "0.4.3"
   },
   "devDependencies": {
     "@types/ws": "8.18.2"
