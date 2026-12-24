@@ -8,7 +8,7 @@ import type { UnsupportedImport } from '../bundle.js';
 import { dawnReport } from '../dawn.js';
 import { effectsReport } from '../effects.js';
 import { CliError } from '../errors.js';
-import { describeFailure, hintFor, probeInstall, relevantEnv, type ProbeResult, type WebglBackend } from '../doctor-probe.js';
+import { describeCpuMode, describeFailure, hintFor, probeWithRetry, relevantEnv, type ProbeResult, type WebglBackend } from '../doctor-probe.js';
 import { native, nativeEntry, nativeIsStub } from '../native.js';
 import { formatUpdateReport, updateReport } from '../update-notice.js';
 import { frameRange, type Source } from '../source.js';
@@ -152,22 +152,25 @@ async function probeApart(progress: Context['progress']): Promise<ProbeResult> {
   } catch (error) {
     return { addon: { loaded: false, error: `cannot load @kinetographdev/native: ${error instanceof Error ? error.message : String(error)}` }, renderer: null, rendererReason: null };
   }
-  return await probeInstall(entry, (stage) =>
-    progress(stage === 'addon' ? 'checking: loading the native addon ...' : 'checking: starting the renderer (opens the GPU, can take a few seconds) ...'),
+  return await probeWithRetry(
+    entry,
+    (stage) => progress(stage === 'addon' ? 'checking: loading the native addon ...' : 'checking: starting the renderer (opens the GPU, can take a few seconds) ...'),
+    () => progress('checking: that failed; starting the renderer again with KINETOGRAPH_SKIA_CPU=1 ...'),
   );
 }
 
 /** `doctor` with no entry: what this install can do. */
 async function installReport(context: Context): Promise<{ data: object; text: string; exitCode?: number }> {
-  const { addon, renderer, rendererReason, webgl, failure, adapters, trace } = nativeIsStub() ? probeHere() : await probeApart(context.progress);
+  const { addon, renderer, rendererReason, webgl, failure, cpuMode, adapters, trace } = nativeIsStub() ? probeHere() : await probeApart(context.progress);
   const updates = await updateReport(cliVersion());
-  const dawn = await dawnReport();
+  // Dawn opens the GPU in this process: after a driver has crashed the check, it could end this report before it is printed.
+  const dawn = cpuMode === undefined ? await dawnReport() : null;
   const env = relevantEnv();
   const data = {
     node: process.version, platform: `${process.platform}-${process.arch}`, addon, renderer, rendererReason, ...(webgl ? { webgl } : {}),
     ...(dawn === null ? {} : { dawn: dawn.data }),
     ...(adapters ? { adapters } : {}), ...(trace ? { trace } : {}),
-    ...(failure ? { failure: failure.kind === 'error' ? failure : { ...failure, hint: hintFor(failure) } } : {}), ...(env.length > 0 ? { env } : {}), ...updates,
+    ...(failure ? { failure: failure.kind === 'error' ? failure : { ...failure, hint: hintFor(failure) } } : {}), ...(cpuMode ? { cpuMode } : {}), ...(env.length > 0 ? { env } : {}), ...updates,
   };
   const text = [
     `node ${data.node} on ${data.platform}`,
@@ -180,6 +183,7 @@ async function installReport(context: Context): Promise<{ data: object; text: st
     ...(dawn?.lines ?? []),
     ...(adapters && (failure !== undefined || renderer === null) ? ['adapters wgpu found:', ...adapters.map((a) => `  ${a}`)] : []),
     ...(failure === undefined ? [] : describeFailure(failure)),
+    ...(cpuMode ? [describeCpuMode(cpuMode), 'webgpu: not checked, because the renderer crashed or hung'] : []),
     ...(trace ? ['start-up trace (last lines):', ...trace.slice(-12).map((l) => `  ${l}`), '  (all of it is in --json)'] : []),
     ...formatUpdateReport(updates),
     'kinetograph doctor <entry> reports what a project holds that the engine cannot draw',

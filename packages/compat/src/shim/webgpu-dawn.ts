@@ -26,8 +26,15 @@ export { duringAnimationFrames } from './webgpu-dawn-carry.js';
 
 type Any = any; // Dawn's objects are native classes with no TypeScript surface here.
 
-/** The one place the provider is chosen: Dawn unless `KINETOGRAPH_WEBGPU=builtin` (the CLI sets that itself when Dawn cannot be had). */
-export const dawnRequested = (): boolean => process.env.KINETOGRAPH_WEBGPU !== 'builtin';
+/**
+ * The one place the provider is chosen: Dawn unless `KINETOGRAPH_WEBGPU=builtin` (the CLI sets that itself when Dawn cannot be had). With
+ * `KINETOGRAPH_SKIA_CPU=1` on Linux and Windows the built-in layer, unless `KINETOGRAPH_WEBGPU` says otherwise: Dawn asks the machine's
+ * GPU drivers for an adapter before a software one, and the built-in layer draws on the engine's own device, which is SwiftShader then.
+ */
+export function dawnRequested(env: Record<string, string | undefined> = process.env, platform: string = process.platform): boolean {
+  if (env.KINETOGRAPH_WEBGPU) return env.KINETOGRAPH_WEBGPU !== 'builtin';
+  return platform === 'darwin' || !env.KINETOGRAPH_SKIA_CPU || env.KINETOGRAPH_SKIA_CPU === '0';
+}
 
 interface Hooks {
   /** A frame waits for this promise (`trackPending`). */

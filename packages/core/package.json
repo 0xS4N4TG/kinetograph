@@ -1,6 +1,6 @@
 {
   "name": "@kinetographdev/core",
-  "version": "0.4.2",
+  "version": "0.4.4",
   "description": "Remotion-shaped authoring API for Kinetograph: frame clock, Remotion core and packages, determinism",
   "license": "Apache-2.0",
   "repository": {
@@ -191,10 +191,10 @@
     "test": "tsc -p tsconfig.test.json && vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@kinetographdev/compat": "0.4.2",
-    "@kinetographdev/native": "0.4.2",
-    "@kinetographdev/react": "0.4.2",
-    "@kinetographdev/scene": "0.4.2",
+    "@kinetographdev/compat": "0.4.4",
+    "@kinetographdev/native": "0.4.4",
+    "@kinetographdev/react": "0.4.4",
+    "@kinetographdev/scene": "0.4.4",
     "react-reconciler": "0.34.0"
   },
   "peerDependencies": {

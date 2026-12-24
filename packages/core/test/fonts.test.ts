@@ -59,9 +59,14 @@ describe('loadFont (@remotion/fonts)', () => {
     expect(getFonts()).toEqual({ 'Brand:700': '/p/brand.otf' });
   });
 
-  it('takes file:// URLs and weight ranges', async () => {
+  it('preserves the weight range of a file:// URL', async () => {
     await loadFont({ family: 'Brand', url: 'file:///p/var.ttf', weight: '300 800' });
-    expect(getFonts()).toEqual({ 'Brand:300': '/p/var.ttf' });
+    expect(getFonts()).toEqual({ 'Brand:300-800': '/p/var.ttf' });
+  });
+
+  it('keeps the style and both weights of a local variable font', async () => {
+    await loadFont({ family: 'Brand', url: '/p/var.woff2', weight: ' 200   800 ', style: 'italic' });
+    expect(getFonts()).toEqual({ 'Brand:200-800i': '/p/var.woff2' });
   });
 
   it('downloads an http font once, through the cache, and tracks it', async () => {
@@ -75,11 +80,13 @@ describe('loadFont (@remotion/fonts)', () => {
     expect(pendingFontLoads()).toBe(1);
     await done;
     await loadFont({ family: 'Web', url: 'https://example.com/web.ttf', weight: 700 }, { fetch, cacheDir: dir });
+    await loadFont({ family: 'Web', url: 'https://example.com/web.ttf', weight: '100 900' }, { fetch, cacheDir: dir });
     expect(calls).toBe(1);
     const path = getFonts().Web!;
     expect(path.startsWith(dir)).toBe(true);
     expect([...(await readFile(path))]).toEqual([1, 2, 3]);
     expect(getFonts()['Web:700']).toBe(path);
+    expect(getFonts()['Web:100-900']).toBe(path);
   });
 });
 

@@ -95,11 +95,6 @@ struct Target {
     _texture: wgpu::Texture,
 }
 
-/// `KINETOGRAPH_SKIA_CPU=1`: draw with Skia's CPU backend even where a GPU one would start (to test that path).
-fn cpu_forced() -> bool {
-    std::env::var("KINETOGRAPH_SKIA_CPU").is_ok_and(|v| !v.is_empty() && v != "0")
-}
-
 /// Graphite on `device`'s GPU device and `queue`'s command queue, with two recorders (the frame's and the one for the
 /// layers the wgpu path asks for), if Skia can start there and draw into the textures wgpu makes of both formats it
 /// draws to. `Err` says why not: there is no such GPU API (a Metal or Vulkan device) or the driver lacks what Graphite
@@ -152,7 +147,7 @@ fn refused(status: graphite::InsertStatus, frame: impl std::fmt::Display) -> Err
 /// device (no Metal or Vulkan device, or a Vulkan driver without what Graphite needs), or `KINETOGRAPH_SKIA_CPU=1`,
 /// one that draws with Skia's CPU backend instead, and says so once.
 pub(in super::super) fn init(device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> Result<SkiaBackend> {
-    let forced = cpu_forced();
+    let forced = crate::software::cpu_forced();
     let (started, fallback) = if forced {
         crate::trace::note("skia-mode", format_args!("CPU: KINETOGRAPH_SKIA_CPU is set, the GPU is not tried"));
         (None, None)
@@ -270,6 +265,16 @@ impl Renderer {
             sk.tr.forget_files();
             if let Some(tr) = sk.inner.as_mut().and_then(|inner| inner.tr.as_mut()) {
                 tr.forget_files();
+            }
+        }
+    }
+
+    /// Drops the pictures Skia read from files (not videos, Lotties or fonts), so that the next frame reads them again.
+    pub(in super::super) fn skia_forget_pictures(&mut self) {
+        if let Some(sk) = &mut self.skia {
+            sk.tr.forget_pictures();
+            if let Some(tr) = sk.inner.as_mut().and_then(|inner| inner.tr.as_mut()) {
+                tr.forget_pictures();
             }
         }
     }

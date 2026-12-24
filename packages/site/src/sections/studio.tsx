@@ -38,8 +38,8 @@ export function Studio() {
 
       <div data-reveal className="kg-tray mt-[clamp(40px,6vw,88px)]">
         <div className="kg-core bg-card aspect-[3200/2320]">
-          <img src="/docs-media/studio/window-light.webp" width={3200} height={2320} alt={WINDOW_ALT} loading="lazy" decoding="async" className="block h-auto w-full dark:hidden" />
-          <img src="/docs-media/studio/window-dark.webp" width={3200} height={2320} alt={WINDOW_ALT} loading="lazy" decoding="async" className="hidden h-auto w-full dark:block" />
+          <img src="/docs-media/studio/window-light-1600.webp" srcSet="/docs-media/studio/window-light-1600.webp 1600w, /docs-media/studio/window-light-2400.webp 2400w, /docs-media/studio/window-light.webp 3200w" sizes="(min-width: 1400px) 1400px, 100vw" width={3200} height={2320} alt={WINDOW_ALT} loading="lazy" fetchPriority="low" decoding="async" className="block h-auto w-full dark:hidden" />
+          <img src="/docs-media/studio/window-dark-1600.webp" srcSet="/docs-media/studio/window-dark-1600.webp 1600w, /docs-media/studio/window-dark-2400.webp 2400w, /docs-media/studio/window-dark.webp 3200w" sizes="(min-width: 1400px) 1400px, 100vw" width={3200} height={2320} alt={WINDOW_ALT} loading="lazy" fetchPriority="low" decoding="async" className="hidden h-auto w-full dark:block" />
         </div>
       </div>
 

@@ -2,12 +2,13 @@
 // renders a small project there, the way a user would. Run after the addon is built into crates/node and the TS
 // packages are built (scene, compat, react, core, audio, cli, studio and its UI). Prints which backend drew and which encoder wrote the
 // file; exits 1 if the render fails or the frame count is wrong. Whether Skia drew on the GPU or (no GPU it can use)
-// on the CPU is reported, not failed.
+// on the CPU is reported, not failed. On Linux and Windows one still is also drawn with KINETOGRAPH_SKIA_CPU=1, which must open
+// SwiftShader and no other GPU driver.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const win = process.platform === 'win32';
@@ -29,6 +30,10 @@ if (!fs.existsSync(built)) throw new Error(`${built} is not built`);
 const platformDir = path.join(tmp, 'platform');
 fs.cpSync(path.join(root, 'crates/node/npm', platform), platformDir, { recursive: true });
 fs.copyFileSync(built, path.join(platformDir, nodeFile));
+// The published package also lists its `angle/` files (scripts/copy-legal.mjs adds them when it is assembled): ANGLE and SwiftShader.
+const manifest = path.join(platformDir, 'package.json');
+const pkg = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+fs.writeFileSync(manifest, JSON.stringify({ ...pkg, files: [...pkg.files, 'angle/'] }));
 files.push(pack(platformDir));
 for (const dir of ['crates/node', 'packages/scene', 'packages/compat', 'packages/react', 'packages/core', 'packages/audio', 'packages/video-matting', 'packages/cli', 'packages/studio']) {
   files.push(pack(path.join(root, dir)));
@@ -95,5 +100,28 @@ if (process.env.GITHUB_STEP_SUMMARY) {
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- libx264 by the bundled ffmpeg: ${x264Ok ? 'ok' : 'FAILED'}\n`);
 }
 ok = ok && x264Ok;
+
+// KINETOGRAPH_SKIA_CPU=1 opens no GPU driver of the machine: the start-up trace lists every adapter opened, and the picture is the box on its background.
+if (!win && process.platform !== 'linux') {
+  console.log('KINETOGRAPH_SKIA_CPU=1 on SwiftShader: skipped (Linux and Windows only)');
+} else {
+  const png = path.join(project, 'cpu.png');
+  const { WGPU_BACKEND: _backend, WGPU_ADAPTER_NAME: _adapter, ...env } = process.env;
+  const cpu = spawnSync(
+    process.execPath,
+    [path.join(project, 'node_modules/kinetograph/dist/cli.js'), 'still', 'index.tsx', '0', '--comp', 'box', '-o', png],
+    { cwd: project, encoding: 'utf8', env: { ...env, KINETOGRAPH_SKIA_CPU: '1', KINETOGRAPH_TRACE_START: '1' } },
+  );
+  const adapters = (cpu.stderr ?? '').split(/\r?\n/).filter((l) => /^kinetograph-trace: \d+ note adapter /.test(l));
+  const { decodePng } = await import(pathToFileURL(path.join(root, 'packages/cli/dist/png.js')).href);
+  const image = fs.existsSync(png) ? decodePng(fs.readFileSync(png)) : undefined;
+  const near = (x, y, want) => image?.width === 640 && want.every((v, i) => Math.abs(image.data[(y * 640 + x) * 4 + i] - v) <= 2);
+  const drew = near(80, 160, [0xff, 0x5a, 0x36]) && near(500, 300, [0x14, 0x17, 0x1f]);
+  const cpuOk = cpu.status === 0 && adapters.length > 0 && adapters.every((l) => l.includes('SwiftShader')) && drew;
+  console.log(`KINETOGRAPH_SKIA_CPU=1 on SwiftShader: ${cpuOk ? 'ok' : 'FAILED'}\n${adapters.join('\n')}`);
+  if (!cpuOk) console.error(`exit code ${cpu.status}, signal ${cpu.signal}, picture ${drew ? 'right' : 'wrong or missing'}\n--- start-up ---\n${(cpu.stderr ?? '').split(/\r?\n/).filter((l) => / note |create-instance/.test(l)).join('\n')}\n--- stderr (last 40 lines) ---\n${tail(cpu.stderr)}`);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- KINETOGRAPH_SKIA_CPU=1 on SwiftShader: ${cpuOk ? 'ok' : 'FAILED'}\n`);
+  ok = ok && cpuOk;
+}
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(ok ? 0 : 1);

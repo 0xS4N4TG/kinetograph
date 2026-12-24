@@ -28,7 +28,9 @@ architecture diagram are in the [README](../../../../../README.md); the DOM engi
    groups, mesh gradients, `preserve3d` groups) are drawn by the wgpu path and Skia composites them. On a machine where
    Skia's GPU backend cannot start (no Vulkan driver, a driver without what Graphite needs) Skia draws the same layers
    with its CPU backend and the result is uploaded to the wgpu textures; it says so once on stderr, and
-   `KINETOGRAPH_SKIA_CPU=1` forces that path (to test it). It is slower, and its blurs are box approximations.
+   `KINETOGRAPH_SKIA_CPU=1` forces that path. It is slower, and its blurs are box approximations. On Linux and Windows it
+   also keeps the machine's GPU drivers closed: wgpu and WebGL run on the platform package's SwiftShader and WebGPU on the
+   built-in layer. `WGPU_BACKEND`, `WGPU_ADAPTER_NAME`, `KINETOGRAPH_ANGLE_BACKEND` and `KINETOGRAPH_WEBGPU` still decide.
 6. **Encode.** Frames go to FFmpeg (libx264 by default) on another thread while the GPU draws the next one; the
    project's audio, rendered offline with the Web Audio API, is mixed and muxed at the end.
 

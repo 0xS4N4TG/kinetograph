@@ -40,6 +40,8 @@ loadFont({ family: 'Brand', url: staticFile('fonts/Brand-Italic.ttf'), style: 'i
 
 Then write `<Text font="Brand" weight={700}>`. The file can be TrueType, OpenType, WOFF or WOFF2.
 
+For a variable font, pass the range the file supports to `loadFont`, for example `weight: '300 800'`. A `<div>` with `fontWeight: 700` can then use weight 700 from that same file.
+
 ## A stylesheet or CSS
 
 For fonts hosted elsewhere, `makeWebFont` from `@kinetographdev/core/fonts` takes the URL of a stylesheet of `@font-face` rules. In HTML or an imported stylesheet, `@font-face` works as in a browser, with the `url()` looked for beside the entry file, then in `public/`.

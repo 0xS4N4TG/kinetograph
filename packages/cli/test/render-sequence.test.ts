@@ -25,7 +25,8 @@ vi.mock('../src/source.js', async (importOriginal) => {
 
 // `Worker` runs render-worker.ts in this process, with a message port of its own and the fake addon.
 const port = vi.hoisted(() => ({ parentPort: undefined as unknown, workerData: undefined as unknown, spawned: 0, queue: Promise.resolve() }));
-vi.mock('node:worker_threads', async () => {
+vi.mock('node:worker_threads', async (importActual) => {
+  const { MessageChannel } = await importActual<typeof import('node:worker_threads')>();
   const { EventEmitter } = await import('node:events');
   class FakeWorker extends EventEmitter {
     private readonly inbox = new EventEmitter();
@@ -59,6 +60,7 @@ vi.mock('node:worker_threads', async () => {
   }
   return {
     Worker: FakeWorker,
+    MessageChannel,
     threadId: 0,
     get parentPort() {
       return port.parentPort;

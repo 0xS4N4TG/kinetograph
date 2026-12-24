@@ -87,6 +87,16 @@ describe('finding the Dawn library', () => {
     expect(loader).not.toHaveBeenCalled();
   });
 
+  it('is not the provider with KINETOGRAPH_SKIA_CPU=1 on Linux and Windows, where it would open the GPU\'s driver, unless it is asked for', async () => {
+    const { dawnRequested } = await fresh();
+    for (const platform of ['win32', 'linux']) {
+      expect(dawnRequested({ KINETOGRAPH_SKIA_CPU: '1' }, platform)).toBe(false);
+      expect(dawnRequested({ KINETOGRAPH_SKIA_CPU: '1', KINETOGRAPH_WEBGPU: 'dawn' }, platform)).toBe(true);
+      expect(dawnRequested({ KINETOGRAPH_SKIA_CPU: '0' }, platform)).toBe(true);
+    }
+    expect(dawnRequested({ KINETOGRAPH_SKIA_CPU: '1' }, 'darwin')).toBe(true);
+  });
+
   it('falls back to the built-in WebGPU, said once, when a host installs the page globals and Dawn cannot load', async () => {
     await fresh();
     const { installDomGlobals } = await import('../src/shim/web.js');

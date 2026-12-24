@@ -216,6 +216,16 @@ describe.skipIf(missing !== null)('WebGPU through Dawn, rendered', () => {
     },
   );
 
+  it('ends a render on four workers whose page still reads WebGPU objects when its device goes', () => {
+    // The library ends the process when a thread that is being terminated reads one of its objects.
+    const page = join(dir, 'reads-lost.html');
+    const device = 'const device = await (await navigator.gpu.requestAdapter()).requestDevice();';
+    const html = readFileSync(join(fixtures, 'storage-init.html'), 'utf8');
+    expect(html).toContain(device);
+    writeFileSync(page, html.replace(device, `${device}\ndevice.lost.then((info) => { for (let i = 0; i < 2e5; i++) info.reason; });`));
+    for (let i = 0; i < 3; i++) expect(run(['render', page, '--range', '0..11', '--concurrency', '4', '-o', join(dir, 'reads-lost.mp4')]).status).toBe(0);
+  });
+
   it('says a Dawn page whose state shows only after a jump landed was drawn without its frames before it, and draws the frames after it right', () => {
     // A ring of three textures that no frame reads before the third: a jump to frame 7 shows nothing of the state carried, frame 9 does.
     const ring = join(fixtures, 'react-lazy-ring.tsx');
