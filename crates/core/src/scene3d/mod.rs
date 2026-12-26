@@ -65,6 +65,12 @@ pub struct Scene3dLayer {
     pub environment: Option<Environment3d>,
     /// Depth fog over the objects (not the background).
     pub fog: Option<Fog3d>,
+    /// How light brighter than white is brought into what a picture holds.
+    #[serde(default)]
+    pub tone_mapping: ToneMapping3d,
+    /// What the scene's light is multiplied by before `tone_mapping`. Not negative.
+    #[serde(default = "one")]
+    pub exposure: Num,
     /// Drawn in this order when opaque; see `packages/cli/skills/kinetograph-markup/references/SCENE.md` for transparency.
     #[serde(default)]
     pub objects: Vec<Object3d>,
@@ -223,6 +229,25 @@ pub enum Light3d {
         #[serde(default)]
         shadow: Shadow3d,
     },
+}
+
+/// The curve that brings the scene's light, which has no upper limit, into
+/// the 0 to 1 of a picture, so that a highlight rolls off instead of clipping.
+/// It is applied to what the lights, the environment and emission give, and
+/// to unlit colours and the environment background; fog is mixed in after it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ToneMapping3d {
+    /// The light as it is: what is above white clips when the frame is written.
+    #[default]
+    None,
+    /// `c / (1 + c)` on each channel.
+    Reinhard,
+    /// Stephen Hill's fit of the ACES reference and output transforms, at
+    /// the brightness three.js's `ACESFilmicToneMapping` has.
+    Aces,
+    /// Troy Sobotka's AgX, with the base look, as three.js's `AgXToneMapping`.
+    Agx,
 }
 
 /// Depth fog over objects, either linear between `near` and `far` or
@@ -671,6 +696,8 @@ pub struct Resolved3d {
     pub lights: Vec<ResolvedLight3d>,
     pub environment: Option<ResolvedEnvironment3d>,
     pub fog: Option<ResolvedFog3d>,
+    pub tone_mapping: ToneMapping3d,
+    pub exposure: f64,
     /// Every drawable object, flattened, in document order.
     pub objects: Vec<ResolvedObject3d>,
 }
@@ -967,6 +994,9 @@ impl Scene3dLayer {
         {
             return bad("environment needs a src, the path of a .hdr, .png or .jpg picture".into());
         }
+        if self.exposure.min() < 0.0 {
+            return bad("exposure must be 0 or more".into());
+        }
         if let Some(fog) = &self.fog {
             match (fog.near, fog.far, fog.density) {
                 (Some(near), Some(far), None) => {
@@ -1105,6 +1135,8 @@ impl Scene3dLayer {
             lights,
             environment,
             fog,
+            tone_mapping: self.tone_mapping,
+            exposure: self.exposure.at(f).max(0.0),
             objects,
         })
     }
@@ -1408,7 +1440,9 @@ mod tests {
         l.validate("s", &has_font).unwrap();
         assert_eq!(l.msaa, 4);
         assert_eq!(l.camera.kind, CameraKind::Perspective);
+        assert_eq!(l.tone_mapping, ToneMapping3d::None);
         let r = l.resolve("s", 0.0, 0.0).unwrap();
+        assert_eq!(r.exposure, 1.0);
         assert_eq!(r.camera.position, DVec3::new(0.0, 0.0, 5.0));
         assert_eq!(r.camera.lens, 45.0);
         assert!(r.objects.is_empty() && r.lights.is_empty());
@@ -1477,6 +1511,42 @@ mod tests {
             panic!("not a point light");
         };
         assert_eq!((color, range), ([10.0; 3], 8.0));
+    }
+
+    #[test]
+    fn tone_mapping_and_exposure_resolve_and_validate() {
+        let l = layer(
+            r#"{"width": 100, "height": 50, "toneMapping": "agx",
+                "exposure": [{"frame": 0, "value": 1}, {"frame": 10, "value": 3}]}"#,
+        );
+        l.validate("s", &has_font).unwrap();
+        assert_eq!(
+            l.resolve("s", 0.0, 0.0).unwrap().tone_mapping,
+            ToneMapping3d::Agx
+        );
+        assert_eq!(l.resolve("s", 5.0, 0.0).unwrap().exposure, 2.0);
+        for (name, curve) in [
+            ("none", ToneMapping3d::None),
+            ("reinhard", ToneMapping3d::Reinhard),
+            ("aces", ToneMapping3d::Aces),
+        ] {
+            let l = layer(&format!(
+                r#"{{"width": 1, "height": 1, "toneMapping": "{name}"}}"#
+            ));
+            assert_eq!(l.tone_mapping, curve);
+        }
+        // A curve the format does not have is refused, not read as none.
+        let unknown = r#"{"width": 1, "height": 1, "toneMapping": "filmic"}"#;
+        assert!(serde_json::from_str::<Scene3dLayer>(unknown).is_err());
+        let negative = layer(r#"{"width": 1, "height": 1, "exposure": -0.5}"#);
+        let err = negative
+            .validate("hero", &has_font)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("hero") && err.contains("exposure must be 0 or more"),
+            "{err}"
+        );
     }
 
     #[test]

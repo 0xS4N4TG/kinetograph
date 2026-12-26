@@ -1140,6 +1140,139 @@ fn fog_blends_by_distance_and_zero_density_changes_nothing() {
     assert!(p[0] > 0 && p[0] < 255 && p[1] > 0 && p[1] < 255, "{p:?}");
 }
 
+/// A white, rough plane under ambient light of `light`, with `extra` on the
+/// layer: the middle pixel, whose light before any tone mapping is `light`.
+fn white_under(light: f64, extra: &str) -> [u8; 4] {
+    let frame = render(&format!(
+        r##"{ORTHO}, {extra} "lights": [{{"type": "ambient", "intensity": {light}}}],
+            "objects": [{{"type": "mesh", "geometry": {{"kind": "plane", "width": 6, "height": 6}},
+            "material": {{"color": "#ffffff", "roughness": 1}}}}]"##
+    ));
+    px(&frame, 50, 50)
+}
+
+fn grey(p: [u8; 4], want: i32, within: i32) {
+    for c in &p[..3] {
+        assert!((i32::from(*c) - want).abs() <= within, "{p:?}, want {want}");
+    }
+    assert_eq!(p[3], 255);
+}
+
+#[test]
+fn without_tone_mapping_light_above_white_clips() {
+    assert_eq!(white_under(1.0, ""), [255, 255, 255, 255]);
+    assert_eq!(white_under(4.0, ""), [255, 255, 255, 255]);
+    // `none` is the default, and an exposure of 1 changes nothing.
+    assert_eq!(
+        white_under(0.4, r#""toneMapping": "none", "exposure": 1,"#),
+        white_under(0.4, "")
+    );
+}
+
+#[test]
+fn tone_mapping_rolls_off_what_would_clip() {
+    // Reinhard is c / (1 + c): 1 gives a half and 4 gives four fifths, which are 188 and 231 in sRGB.
+    let reinhard = r#""toneMapping": "reinhard","#;
+    grey(white_under(1.0, reinhard), 188, 1);
+    grey(white_under(4.0, reinhard), 231, 1);
+    // ACES and AgX: the values the curves give for 0.18, 1 and 4, worked out from their definitions.
+    let aces = r#""toneMapping": "aces","#;
+    grey(white_under(0.18, aces), 127, 2);
+    grey(white_under(1.0, aces), 226, 2);
+    grey(white_under(4.0, aces), 250, 2);
+    let agx = r#""toneMapping": "agx","#;
+    grey(white_under(0.18, agx), 128, 2);
+    grey(white_under(1.0, agx), 202, 2);
+    grey(white_under(4.0, agx), 239, 2);
+    // Each keeps apart what clipped to one white, and darker stays darker.
+    for curve in [reinhard, aces, agx] {
+        let (one, two, four) = (
+            white_under(1.0, curve)[0],
+            white_under(2.0, curve)[0],
+            white_under(4.0, curve)[0],
+        );
+        assert!(
+            one < two && two < four && four < 255,
+            "{curve} {one} {two} {four}"
+        );
+    }
+}
+
+#[test]
+fn exposure_multiplies_the_light_before_the_curve() {
+    // Three times the exposure is three times the light.
+    let reinhard = |light: f64, exposure: f64| {
+        white_under(
+            light,
+            &format!(r#""toneMapping": "reinhard", "exposure": {exposure},"#),
+        )
+    };
+    assert_eq!(reinhard(1.0, 3.0), reinhard(3.0, 1.0));
+    grey(reinhard(1.0, 3.0), 225, 1);
+    // With no curve it still scales the light: half of white is 188 in sRGB.
+    grey(white_under(1.0, r#""exposure": 0.5,"#), 188, 1);
+    assert_eq!(white_under(1.0, r#""exposure": 0,"#), [0, 0, 0, 255]);
+    // And it follows the frame.
+    let body = format!(
+        r##"{ORTHO}, "toneMapping": "reinhard",
+            "exposure": [{{"frame": 0, "value": 1}}, {{"frame": 10, "value": 4}}],
+            "lights": [{{"type": "ambient", "intensity": 1}}],
+            "objects": [{{"type": "mesh", "geometry": {{"kind": "plane", "width": 6, "height": 6}},
+            "material": {{"color": "#ffffff", "roughness": 1}}}}]"##
+    );
+    grey(px(&render_still(scene(&body), 0).unwrap(), 50, 50), 188, 1);
+    grey(px(&render_still(scene(&body), 10).unwrap(), 50, 50), 231, 1);
+}
+
+#[test]
+fn tone_mapping_covers_unlit_colours_and_the_background_but_not_fog() {
+    let reinhard = r#""toneMapping": "reinhard","#;
+    // An unlit white is light of 1, like a lit one.
+    let unlit = render(&format!(
+        r##"{ORTHO}, {reinhard} "objects": [{}]"##,
+        quad("#ffffff", 6.0, 0.0, "")
+    ));
+    grey(px(&unlit, 50, 50), 188, 1);
+    // The environment drawn as the background is the scene's light too.
+    let plain = px(&env_background("flat.png", ""), 50, 50);
+    let mapped = render(&format!(
+        r##"{ORTHO}, {reinhard} "environment": {{"src": "media/flat.png", "background": true}}"##
+    ));
+    let mapped = px(&mapped, 50, 50);
+    assert!(
+        mapped[0] < plain[0] && mapped[3] == 255,
+        "{mapped:?} {plain:?}"
+    );
+    // Fog is a colour of the picture, mixed in after the curve: an object past `far` is that colour exactly.
+    let fogged = render(&format!(
+        r##"{ORTHO}, {reinhard} "exposure": 3, "fog": {{"color": "#00ff00", "near": 2, "far": 8}},
+            "objects": [{}]"##,
+        quad("#ff0000", 10.0, -4.0, "")
+    ));
+    assert_eq!(px(&fogged, 50, 50), [0, 255, 0, 255]);
+}
+
+#[test]
+fn tone_mapping_keeps_the_alpha_of_a_translucent_object() {
+    let translucent = |extra: &str| {
+        let frame = render(&format!(
+            r##"{ORTHO}, {extra} "objects": [{}]"##,
+            quad("#ffffff80", 6.0, 0.0, "")
+        ));
+        px(&frame, 50, 50)
+    };
+    // Half-covering white over the canvas: with the curve it is a dimmer white, covering as much.
+    let (plain, mapped) = (
+        translucent(""),
+        translucent(r#""toneMapping": "reinhard","#),
+    );
+    assert!(
+        mapped[0] < plain[0] && mapped[0] > BACKGROUND[0],
+        "{mapped:?} {plain:?}"
+    );
+    assert_eq!(mapped[3], 255);
+}
+
 #[test]
 fn bad_spot_light_and_fog_parameters_are_rejected_at_load() {
     let err = |extra: &str| {

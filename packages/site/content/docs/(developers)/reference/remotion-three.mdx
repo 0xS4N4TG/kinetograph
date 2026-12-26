@@ -19,6 +19,7 @@ description: Rebuild a three.js or React Three Fiber scene with Kinetograph's ow
 | drei `<Text>`, `TextGeometry` | `<Text3D font size depth>`; register the font first |
 | `ExtrudeGeometry` from an SVG path | `<Extrude path size depth>` |
 | `<Environment files>` | the `environment` prop of `<Scene3D>`: an equirectangular `.hdr`, `.png` or `.jpg` |
+| the canvas's default tone mapping, `gl={{ toneMapping, toneMappingExposure }}` | `toneMapping="aces"` (or `"agx"`, `"reinhard"`) and `exposure` on `<Scene3D>`; the default is `none`, which clips |
 | `useFrame`, `useThree` | not needed: compute from `useCurrentFrame()` and pass plain props |
 
 Three rules change the numbers. Rotation is in **degrees**, so multiply radians by `180 / Math.PI`. `metalness` is `metallic`. Geometry sizes are plain numbers (`width`, `height`, `depth`), and you animate `scale` instead. 3D elements must sit inside `<Scene3D>`.

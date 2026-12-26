@@ -3,6 +3,12 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## Unreleased
+
+### Added
+
+- `<Scene3D>` takes `toneMapping` (`'reinhard'`, `'aces'` or `'agx'`; `toneMapping` in a `scene3d` layer) and `exposure`. A curve rolls off light brighter than white instead of clipping it, so a white object on a white table under a bright light stays two shapes. The default is `'none'`, which draws a scene as before (#190).
+
 ## 0.4.4 (2026-12-23)
 
 ### Fixed

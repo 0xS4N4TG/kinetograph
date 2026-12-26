@@ -674,6 +674,22 @@ default 30), "penumbra" (0 to 1, default 0.2: the share of the cone, from its ed
 casts a shadow with `castShadow` (see [shadows](#3d-shadows)). **Fog** is `"fog": { "color", "near", "far" }` (linear, by distance from the camera) or `{ "color",
 "density" }` (`1 - exp(-(density * distance)^2)`); it covers the objects, not the environment background.
 
+<a id="3d-tone-mapping"></a>**Tone mapping.** The scene is shaded in linear light, which has no upper limit: a white surface under an
+environment and a key light is brighter than white, and with `"toneMapping": "none"` (the default) everything above
+white clips to it when the frame is written, so two bright surfaces become one flat shape. A curve rolls that light off
+instead, and keeps them apart:
+
+- `reinhard`: `c / (1 + c)` on each channel. White light comes out as middle-bright grey; nothing reaches white.
+- `aces`: Stephen Hill's fit of the ACES transforms, at the brightness of three.js's `ACESFilmicToneMapping` (what
+  react-three-fiber's `<Canvas>` does by default). More contrast; bright colours lose saturation toward white.
+- `agx`: AgX with its base look, as three.js's `AgXToneMapping` and Blender's default view. Softer than `aces`, and
+  bright saturated colours go to white without changing hue.
+
+`exposure` multiplies the light first (with `none` too): raise it when a curve leaves the picture dark. Both apply to
+every pixel the scene draws, lit or `unlit`, and to the environment drawn as the background; so with a curve, an
+`unlit` `#ffffff` is no longer the canvas's white. `fog` is mixed in after the curve, so its `color` stays the colour
+you gave, to match a 2D layer behind the scene. A scene with no `toneMapping` and no `exposure` is drawn as before.
+
 A 3D scene, drawn by the engine's own renderer into the box `(0, 0, width, height)` and then a layer like any other: it
 takes `effects`, `clip`, `mask`, `matte`, `blendMode`, `opacity`, `motionBlur` and the 2D and 3D layer `transform`
 (which turn and place the finished picture, as for every layer). Around the objects it is transparent, so 2D layers
@@ -686,6 +702,8 @@ behind it show. The scene is drawn straight into a compositor texture on the sam
 | `camera` | see below | One camera. |
 | `lights` | `[]` | At most 8. With none (and no `environment`), lit meshes are black (emissive and `unlit` ones still show). |
 | `environment` | none | Image-based lighting from a picture of the surroundings; see [environment](#3d-environment). |
+| `toneMapping` | `none` | `none`, `reinhard`, `aces` or `agx`: the curve that brings light brighter than white into the picture; see [tone mapping](#3d-tone-mapping). Not animated. |
+| `exposure` | `1` | What the scene's light is multiplied by before `toneMapping`. Not negative. |
 | `objects` | `[]` | Meshes, models, text, paths and groups, in drawing order. |
 
 Space: right-handed, +y up, the camera looks down its own -z (as glTF and three.js). Angles are degrees. Every number

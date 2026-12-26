@@ -15,11 +15,11 @@ use wgpu::util::TextureDataOrder;
 
 use super::environment::{Baked, Baker, empty_cube};
 use super::*;
-use crate::scene3d::MAX_SHADOW_MAPS;
 use crate::scene3d::draw::{DrawItem, DrawScene, Texture};
 use crate::scene3d::environment::Environment;
 use crate::scene3d::mesh::{MeshData, VERTEX_BYTES, Vertex3};
 use crate::scene3d::model::{DeformData, deform_on_cpu};
+use crate::scene3d::{MAX_SHADOW_MAPS, ToneMapping3d};
 
 /// Whether a storage buffer of `bytes` may be made and bound whole on a
 /// device of `limits`.
@@ -866,7 +866,8 @@ impl State {
 
 /// Bytes of the per-frame block: two matrices, the eye, the ambient light,
 /// `MAX_LIGHTS` lights of four vectors, `MAX_SHADOW_MAPS` shadows of a
-/// matrix and a vector, a matrix, a 3 x 3 matrix, a vector, and two fog vectors.
+/// matrix and a vector, a matrix, a 3 x 3 matrix, a vector, two fog vectors, and the
+/// tone mapping's vector.
 const FRAME_BYTES: u64 = 64 * 2
     + 16 * 2
     + (crate::scene3d::MAX_LIGHTS as u64) * 64
@@ -874,7 +875,8 @@ const FRAME_BYTES: u64 = 64 * 2
     + 64
     + 48
     + 16
-    + 16 * 2;
+    + 16 * 2
+    + 16;
 
 /// The texture slots of a draw, in the order of their bindings in
 /// `shaders/scene3d.wgsl`.
@@ -1100,6 +1102,13 @@ fn frame_bytes(scene: &DrawScene, place: &glam::Mat4, mirrored: bool, max_lod: f
         }
         None => push(&mut out, &[0.0; 8]),
     }
+    let curve = match scene.tone_mapping {
+        ToneMapping3d::None => 0.0,
+        ToneMapping3d::Reinhard => 1.0,
+        ToneMapping3d::Aces => 2.0,
+        ToneMapping3d::Agx => 3.0,
+    };
+    push(&mut out, &[scene.exposure, curve, 0.0, 0.0]);
     debug_assert_eq!(out.len() as u64, FRAME_BYTES);
     out
 }
@@ -1442,6 +1451,8 @@ mod tests {
             opaque: 0,
             environment: None,
             fog: None,
+            tone_mapping: ToneMapping3d::None,
+            exposure: 1.0,
         };
         assert_eq!(
             frame_bytes(&scene, &glam::Mat4::IDENTITY, false, 0.0).len() as u64,
