@@ -1540,9 +1540,17 @@ export interface Material3D {
   opacity?: Num;
   /** Draws colour and emission only, with no lights. */
   unlit?: boolean;
-  /** Draws back faces too. */
+  /** Draws back faces too. The same as `side: 'double'`. */
   doubleSided?: boolean;
+  /**
+   * Which faces are drawn: three.js `FrontSide`, `BackSide` and `DoubleSide`. Default `'front'`, or `'double'` with
+   * `doubleSided`. `'back'` draws only the faces turned away from the camera, lit as fronts: a slightly bigger copy
+   * of an object drawn this way in one flat colour is a line around it (an inverted hull).
+   */
+  side?: Side3D;
 }
+
+export type Side3D = 'front' | 'back' | 'double';
 
 export interface Placement3D {
   /** Default `[0, 0, 0]`. */

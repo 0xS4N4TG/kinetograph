@@ -23,6 +23,7 @@ Details: `../../kinetograph-markup/references/AUTHORING.md` section 6.6 and `../
 | `<ambientLight intensity>` | `<AmbientLight intensity>` |
 | `<directionalLight position intensity castShadow>` | `<DirectionalLight direction intensity castShadow>`; it takes a direction, not a position: use `target - position` |
 | `<pointLight position intensity>` | `<PointLight position intensity range>` |
+| `side={THREE.BackSide}`, `THREE.DoubleSide`, drei `<Outlines>` | `side: 'back'` or `'double'` in `material`; an outline is a second, slightly bigger `<Mesh>` with `material={{ color, unlit: true, side: 'back' }}` |
 | `<mesh><boxGeometry/><meshStandardMaterial color/></mesh>` | `<Mesh geometry={{ kind: 'box' }} material={{ color, roughness, metallic }} />`; kinds: `box`, `sphere`, `plane`, `cylinder`, `torus` |
 | `useGLTF` / `<primitive object>` / `GLTFLoader` | `<Model src={staticFile('a.glb')} />`; `animation` and `time` pose a clip |
 | `<group>` | `<Group3D>` |

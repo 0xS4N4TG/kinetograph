@@ -78,7 +78,7 @@ struct Draw {
     emissive: vec4<f32>,
     // x: metallic. y: roughness. z: flags (bit 0 unlit, bit 1 double sided,
     // bit 2 mirrored by the model matrix, bit 3 receives shadows, bit 4 has a
-    // normal map). w: the normal map's scale.
+    // normal map, bit 5 back faces only). w: the normal map's scale.
     params: vec4<f32>,
 }
 
@@ -279,7 +279,9 @@ fn fs_main(
     // on screen; undo it to tell the front from the back.
     let mirrored = (frame.eye.w > 0.5) != ((flags & 4u) != 0u);
     let front = front_facing != mirrored;
-    if !front && !double_sided {
+    // One side only, unless both are drawn: the back when bit 5 is set.
+    let back_only = (flags & 32u) != 0u;
+    if !double_sided && front == back_only {
         discard;
     }
 
