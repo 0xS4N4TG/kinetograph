@@ -3,6 +3,12 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## Unreleased
+
+### Added
+
+- `project3D(point, camera, { width, height })` from `@kinetographdev/core` says where a point of a `<Scene3D>` is drawn, in layer pixels from the top left of the scene's box, with its depth and whether the camera draws it. It takes the props of the scene's `<Camera3D>` (both camera types), so a 2D label or line can follow a 3D point while the camera moves (#193).
+
 ## 0.4.4 (2026-12-23)
 
 ### Fixed

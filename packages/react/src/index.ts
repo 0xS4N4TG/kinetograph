@@ -14,3 +14,5 @@ export { JSX_SOURCES_KEY } from './origin.js';
 export { layerLabel, sequenceLabel, snippet } from './labels.js';
 
 export * from './elements.js';
+export { project3D } from './project3d.js';
+export type { Project3DCamera, Projected3D } from './project3d.js';
