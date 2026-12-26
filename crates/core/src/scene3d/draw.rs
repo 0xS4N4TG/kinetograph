@@ -18,7 +18,7 @@ use super::mesh::{MeshData, primitive};
 use super::model::{Model, PoseDeform};
 use super::{
     Content3d, FogKind3d, MAX_LIGHTS, Resolved3d, ResolvedCamera3d, ResolvedLight3d,
-    ResolvedMaterial3d, Shadow3d,
+    ResolvedMaterial3d, Shadow3d, Side3d,
 };
 use crate::error::{Error, Result};
 use crate::text::TextEngine;
@@ -126,7 +126,7 @@ pub struct Material {
     pub metallic: f32,
     pub roughness: f32,
     pub unlit: bool,
-    pub double_sided: bool,
+    pub side: Side3d,
     /// How far a normal map tilts the normal (glTF's `scale`); 1 when there is none.
     pub normal_scale: f32,
     /// How much an occlusion map darkens the light from all around (glTF's
@@ -157,7 +157,7 @@ impl From<&ResolvedMaterial3d> for Material {
             metallic: m.metallic as f32,
             roughness: m.roughness as f32,
             unlit: m.unlit,
-            double_sided: m.double_sided,
+            side: m.side,
             normal_scale: 1.0,
             occlusion_strength: 1.0,
         }

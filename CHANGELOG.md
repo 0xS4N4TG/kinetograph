@@ -3,6 +3,12 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## Unreleased
+
+### Added
+
+- A 3D material takes `side`: `'front'` (the default), `'back'` or `'double'`, as three.js `FrontSide`, `BackSide` and `DoubleSide`. `'back'` draws only the faces turned away from the camera, so a slightly bigger copy of an object in one flat colour is a line around it (an inverted hull) without a second model file. `doubleSided` stays and means `'double'` (#192).
+
 ## 0.4.4 (2026-12-23)
 
 ### Fixed

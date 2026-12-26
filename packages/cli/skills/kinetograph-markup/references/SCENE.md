@@ -752,8 +752,12 @@ about y, counter-clockwise seen from above, and is animatable like `intensity`, 
 
 `material`: `color` (`#ffffff`; its alpha multiplies `opacity`), `texture` (an image file multiplied by `color`),
 `metallic` (0), `roughness` (0.5), `emissive` (black) and `emissiveIntensity` (1), `opacity` (1), `unlit` (draw colour
-and emission only), `doubleSided` (draw back faces, lit as fronts). Shading is metallic-roughness, lean: Lambert diffuse
-plus GGX specular per light, and the environment if there is one.
+and emission only), `doubleSided` (draw back faces, lit as fronts), `side` (`front`, the default, `back` or `double`:
+three.js `FrontSide`, `BackSide`, `DoubleSide`). `side: "double"` is `doubleSided`; the two saying different things is
+an error. `side: "back"` draws only the faces turned away from the camera, lit as fronts: a copy of an object a little
+bigger than it, `unlit`, in one colour and drawn this way is a line around the object (an inverted hull). A negative
+`scale` does not turn a front into a back. Every face casts a shadow, whichever side is drawn. Shading is
+metallic-roughness, lean: Lambert diffuse plus GGX specular per light, and the environment if there is one.
 
 - **Depth and transparency.** Opaque objects are depth tested, in any order. Objects that are not opaque (`opacity`
   below 1, a translucent `color` or texture, a glTF `BLEND` material) are drawn afterwards, farthest first by the middle

@@ -31,6 +31,7 @@ use gltf::image::Format;
 use gltf::material::AlphaMode;
 
 use super::draw::{Maps, Material, Texture};
+use super::Side3d;
 use super::mesh::{MeshData, Vertex3};
 use crate::error::{Error, Result};
 
@@ -967,7 +968,11 @@ impl Loader<'_> {
             metallic: pbr.metallic_factor(),
             roughness: pbr.roughness_factor(),
             unlit: false,
-            double_sided: m.double_sided(),
+            side: if m.double_sided() {
+                Side3d::Double
+            } else {
+                Side3d::Front
+            },
             normal_scale: normal.as_ref().map_or(1.0, |n| n.scale()),
             occlusion_strength: occlusion.as_ref().map_or(1.0, |o| o.strength()),
         };

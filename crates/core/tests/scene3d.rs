@@ -107,6 +107,78 @@ fn back_faces_are_culled_unless_the_material_is_double_sided() {
 }
 
 #[test]
+fn a_material_side_picks_the_faces_drawn() {
+    // A plane seen from its front (turn 0) or its back (turn 180).
+    let plane = |turn: f64, extra: &str| {
+        let frame = render(&format!(
+            r##"{ORTHO}, "objects": [{{"type": "mesh", "geometry": {{"kind": "plane", "width": 4, "height": 4}},
+                "material": {{"color": "#ffffff", "unlit": true {extra}}}, "rotation": [0, {turn}, 0]}}]"##
+        ));
+        px(&frame, 50, 50)
+    };
+    const WHITE: [u8; 4] = [255, 255, 255, 255];
+    let back = r#", "side": "back""#;
+    assert_eq!(plane(0.0, back), BACKGROUND);
+    assert_eq!(plane(180.0, back), WHITE);
+    let front = r#", "side": "front""#;
+    assert_eq!(plane(0.0, front), WHITE);
+    assert_eq!(plane(180.0, front), BACKGROUND);
+    let double = r#", "side": "double""#;
+    assert_eq!(plane(0.0, double), WHITE);
+    assert_eq!(plane(180.0, double), WHITE);
+}
+
+#[test]
+fn a_mirrored_object_keeps_its_back_at_the_back() {
+    // A negative scale does not turn a front into a back: a plane that faces the camera has no back face to draw.
+    let mirrored = |turn: f64| {
+        let frame = render(&format!(
+            r##"{ORTHO}, "objects": [{{"type": "mesh", "geometry": {{"kind": "plane", "width": 4, "height": 4}},
+                "material": {{"color": "#ffffff", "unlit": true, "side": "back"}},
+                "rotation": [0, {turn}, 0], "scale": [-1, 1, 1]}}]"##
+        ));
+        px(&frame, 50, 50)
+    };
+    assert_eq!(mirrored(0.0), BACKGROUND);
+    assert_eq!(mirrored(180.0), [255, 255, 255, 255]);
+}
+
+#[test]
+fn a_back_face_drawn_alone_is_lit_as_a_front() {
+    // The light shines down -z onto the side of the plane the camera sees, which is its back.
+    let frame = render(&format!(
+        r##"{ORTHO}, "lights": [{{"type": "directional", "direction": [0, 0, -1], "intensity": 1}}],
+            "objects": [{{"type": "mesh", "geometry": {{"kind": "plane", "width": 4, "height": 4}},
+            "material": {{"color": "#ffffff", "roughness": 1, "side": "back"}}, "rotation": [0, 180, 0]}}]"##
+    ));
+    let p = px(&frame, 50, 50);
+    assert!(p[0] > 200 && p[3] == 255, "{p:?}");
+}
+
+#[test]
+fn a_bigger_copy_drawn_from_the_back_is_a_line_around_an_object() {
+    // The inverted hull: a red box 2 wide, and a black one 2.2 wide of which only the inside shows. The view is
+    // 10 wide over 100 pixels, so the box covers pixels 40 to 59 and the hull one more on each side.
+    let frame = render(&format!(
+        r##"{ORTHO}, "msaa": 1, "objects": [
+            {{"type": "mesh", "geometry": {{"kind": "box", "width": 2, "height": 2, "depth": 2}},
+              "material": {{"color": "#ff0000", "unlit": true}}}},
+            {{"type": "mesh", "geometry": {{"kind": "box", "width": 2.2, "height": 2.2, "depth": 2.2}},
+              "material": {{"color": "#000000", "unlit": true, "side": "back"}}}}]"##
+    ));
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    assert_eq!(px(&frame, 50, 50), RED);
+    assert_eq!(px(&frame, 40, 41), RED);
+    assert_eq!(px(&frame, 59, 58), RED);
+    for (x, y) in [(39, 50), (60, 50), (50, 39), (50, 60), (39, 39)] {
+        assert_eq!(px(&frame, x, y), BLACK, "({x}, {y})");
+    }
+    assert_eq!(px(&frame, 38, 50), BACKGROUND);
+    assert_eq!(px(&frame, 50, 61), BACKGROUND);
+}
+
+#[test]
 fn a_mirrored_object_is_not_taken_for_its_own_back() {
     // A negative scale turns the triangles inside out on screen; the shader
     // undoes it, so the plane still shows its front.

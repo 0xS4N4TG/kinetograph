@@ -571,6 +571,15 @@ materials and geometries are plain props, not child elements, and there is no Th
 mapping is in `emit.ts` (`scene3d`, `object3d`); a 3D element outside a `<Scene3D>`, or a 2D one inside, is an error
 naming both.
 
+A material's `side` (`'front'`, the default, `'back'` or `'double'`) picks the faces drawn, as three.js's `side` does
+(SCENE.md, "scene3d", `material`). An ink line around an object is the object again, a little bigger, drawn from the back
+in one colour:
+
+```tsx
+<Mesh geometry={{ kind: 'sphere', radius: 1 }} material={{ color: '#ffb703' }} />
+<Mesh geometry={{ kind: 'sphere', radius: 1.04 }} material={{ color: '#000000', unlit: true, side: 'back' }} />
+```
+
 ### 6.7 WebGL and GLSL shaders
 
 A WebGL context records, as a Canvas 2D one does, and the renderer replays the recording on the GPU with the page's

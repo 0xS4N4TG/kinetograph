@@ -14,6 +14,7 @@ description: Rebuild a three.js or React Three Fiber scene with Kinetograph's ow
 | `<ambientLight>`, `<pointLight>` | `<AmbientLight intensity>`, `<PointLight position intensity range>` |
 | `<directionalLight position>` | `<DirectionalLight direction castShadow>`; it takes a direction, so use `target - position` |
 | `<mesh><boxGeometry/><meshStandardMaterial/></mesh>` | `<Mesh geometry={{ kind: 'box' }} material={{ color, roughness, metallic }} />`; kinds are `box`, `sphere`, `plane`, `cylinder`, `torus` |
+| `side={THREE.BackSide}`, `THREE.DoubleSide`, drei `<Outlines>` | `side: 'back'` or `'double'` in `material`; an outline is a second, slightly bigger `<Mesh>` with `material={{ color, unlit: true, side: 'back' }}` |
 | `useGLTF`, `GLTFLoader` | `<Model src={staticFile('a.glb')} />`; `animation` and `time` pose a clip |
 | `<group>` | `<Group3D>` |
 | drei `<Text>`, `TextGeometry` | `<Text3D font size depth>`; register the font first |

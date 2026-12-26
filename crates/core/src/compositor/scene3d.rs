@@ -15,7 +15,7 @@ use wgpu::util::TextureDataOrder;
 
 use super::environment::{Baked, Baker, empty_cube};
 use super::*;
-use crate::scene3d::MAX_SHADOW_MAPS;
+use crate::scene3d::{MAX_SHADOW_MAPS, Side3d};
 use crate::scene3d::draw::{DrawItem, DrawScene, Texture};
 use crate::scene3d::environment::Environment;
 use crate::scene3d::mesh::{MeshData, VERTEX_BYTES, Vertex3};
@@ -1124,10 +1124,11 @@ fn draw_bytes(item: &DrawItem) -> Vec<u8> {
         ],
     );
     let flags = u8::from(m.unlit)
-        | (u8::from(m.double_sided) << 1)
+        | (u8::from(m.side == Side3d::Double) << 1)
         | (u8::from(item.mirrored) << 2)
         | (u8::from(item.receive_shadow) << 3)
-        | (u8::from(item.maps.normal.is_some()) << 4);
+        | (u8::from(item.maps.normal.is_some()) << 4)
+        | (u8::from(m.side == Side3d::Back) << 5);
     push(
         &mut out,
         &[m.metallic, m.roughness, f32::from(flags), m.normal_scale],

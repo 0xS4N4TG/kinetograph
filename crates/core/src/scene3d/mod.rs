@@ -641,8 +641,24 @@ pub struct Material3d {
     pub opacity: Num,
     /// Draws the base colour and emission only, with no lights.
     pub unlit: bool,
-    /// Draws the back faces too, lit as the front.
+    /// Draws the back faces too, lit as the front. The same as `side: double`.
     pub double_sided: bool,
+    /// Which faces are drawn. Left out: the front ones, or both with
+    /// `double_sided`.
+    pub side: Option<Side3d>,
+}
+
+/// The faces of a surface that are drawn: a triangle's front is the side its
+/// corners run counter-clockwise on. A back face is lit as a front one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Side3d {
+    #[default]
+    Front,
+    /// The back faces only: an object a little bigger than another and drawn
+    /// this way is a line around it (an inverted hull).
+    Back,
+    Double,
 }
 
 impl Default for Material3d {
@@ -657,6 +673,7 @@ impl Default for Material3d {
             opacity: Num::Const(1.0),
             unlit: false,
             double_sided: false,
+            side: None,
         }
     }
 }
@@ -808,7 +825,7 @@ pub struct ResolvedMaterial3d {
     /// Linear light, already times the intensity.
     pub emissive: [f64; 3],
     pub unlit: bool,
-    pub double_sided: bool,
+    pub side: Side3d,
 }
 
 /// An sRGB colour as linear light and straight alpha.
@@ -840,7 +857,11 @@ impl Material3d {
             roughness: self.roughness.at(f).clamp(0.0, 1.0),
             emissive: scaled(self.emissive, self.emissive_intensity.at(f).max(0.0)),
             unlit: self.unlit,
-            double_sided: self.double_sided,
+            side: self.side.unwrap_or(if self.double_sided {
+                Side3d::Double
+            } else {
+                Side3d::Front
+            }),
         }
     }
 }
@@ -1216,6 +1237,11 @@ fn validate_objects(layer: &str, objects: &[Object3d], fonts: &dyn Fn(&str) -> b
             && texture.trim().is_empty()
         {
             return bad("material texture needs a path".into());
+        }
+        if let Some(side) = material.and_then(|m| m.side.filter(|_| m.double_sided))
+            && side != Side3d::Double
+        {
+            return bad("material has doubleSided and a side that is not double: give one of them".into());
         }
     }
     Ok(())
@@ -1600,6 +1626,47 @@ mod tests {
             })
         );
         assert_eq!(playback(2), None);
+    }
+
+    #[test]
+    fn a_material_side_resolves_and_validates() {
+        let side_of = |material: &str| {
+            let l = layer(&format!(
+                r##"{{"width": 10, "height": 10, "objects": [
+                  {{"type": "mesh", "geometry": {{"kind": "box"}}, "material": {material}}}]}}"##
+            ));
+            l.validate("hero", &has_font)?;
+            Ok::<_, Error>(
+                l.resolve("hero", 0.0, 0.0)?.objects[0]
+                    .material
+                    .as_ref()
+                    .unwrap()
+                    .side,
+            )
+        };
+        assert_eq!(side_of("{}").unwrap(), Side3d::Front);
+        assert_eq!(side_of(r#"{"side": "front"}"#).unwrap(), Side3d::Front);
+        assert_eq!(side_of(r#"{"side": "back"}"#).unwrap(), Side3d::Back);
+        assert_eq!(side_of(r#"{"side": "double"}"#).unwrap(), Side3d::Double);
+        // `doubleSided` is the older way to say `double`, and may stand beside it.
+        assert_eq!(side_of(r#"{"doubleSided": true}"#).unwrap(), Side3d::Double);
+        assert_eq!(
+            side_of(r#"{"doubleSided": true, "side": "double"}"#).unwrap(),
+            Side3d::Double
+        );
+        assert_eq!(
+            side_of(r#"{"doubleSided": false, "side": "back"}"#).unwrap(),
+            Side3d::Back
+        );
+        // The two saying different things is an error, with the layer's name.
+        let err = side_of(r#"{"doubleSided": true, "side": "back"}"#)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("hero") && err.contains("doubleSided"), "{err}");
+        // A side the format does not have is refused.
+        let unknown = r##"{"width": 1, "height": 1, "objects": [
+            {"type": "mesh", "geometry": {"kind": "box"}, "material": {"side": "inside"}}]}"##;
+        assert!(serde_json::from_str::<Scene3dLayer>(unknown).is_err());
     }
 
     #[test]

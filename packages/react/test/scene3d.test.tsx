@@ -148,6 +148,19 @@ describe('<Scene3D>', () => {
     ]);
   });
 
+  it('passes the side of a material (issue #192)', () => {
+    const layer = only(
+      <Scene3D width={1} height={1}>
+        <Mesh geometry={{ kind: 'box' }} material={{ color: '#000000', unlit: true, side: 'back' }} />
+        <Model src="shoe.glb" material={{ side: 'double' }} />
+      </Scene3D>,
+    );
+    expect(layer.objects).toEqual([
+      { type: 'mesh', geometry: { kind: 'box' }, material: { color: '#000000', unlit: true, side: 'back' } },
+      { type: 'model', src: 'shoe.glb', material: { side: 'double' } },
+    ]);
+  });
+
   it('takes an environment as a path or as options', () => {
     expect(only(<Scene3D width={1} height={1} environment="sky.hdr" />).environment).toEqual({ src: 'sky.hdr' });
     const options = { src: 'sky.hdr', intensity: 0.5, rotation: turn, background: true, backgroundBlur: 0.2 };
