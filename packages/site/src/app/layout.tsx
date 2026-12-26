@@ -7,6 +7,7 @@ import '@fontsource-variable/jetbrains-mono/wght.css';
 import '@fontsource-variable/newsreader/opsz.css';
 import '@fontsource-variable/newsreader/opsz-italic.css';
 import '@/index.css';
+import { SITE_URL } from '@/lib/catalog-feed';
 
 /** The display face, from the fontsource package's latin file, so Next preloads it and sizes the fallback to match. */
 const display = localFont({
@@ -18,9 +19,8 @@ const display = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: 'Kinetograph',
-  description:
-    "Kinetograph is a video engine made for agents. Write a video in TypeScript with Remotion's API, or as an HTML page (HyperFrames projects render as they are). A Rust compositor draws every frame on the GPU, with no browser.",
 };
 
 export const viewport: Viewport = {

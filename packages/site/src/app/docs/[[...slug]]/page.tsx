@@ -1,6 +1,7 @@
 import { docsMdxComponents } from '@/components/docs/mdx-components';
 import { PageActions } from '@/components/docs/page-actions';
 import { SITE_URL } from '@/lib/catalog-feed';
+import { pageMeta } from '@/lib/seo';
 import { source } from '@/lib/source';
 import { DocsBody, DocsDescription, DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import type { Metadata } from 'next';
@@ -34,5 +35,5 @@ export async function generateMetadata(props: { params: Promise<{ slug?: string[
   const { slug } = await props.params;
   const page = source.getPage(slug);
   if (!page) notFound();
-  return { title: `${page.data.title} · Kinetograph`, description: page.data.description };
+  return pageMeta({ title: `${page.data.title} · Kinetograph`, description: page.data.description, path: `${page.url}/` });
 }

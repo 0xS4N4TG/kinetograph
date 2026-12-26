@@ -8,6 +8,8 @@ import { Film } from '@/sections/film';
 import { Footer } from '@/sections/footer';
 import { Hero } from '@/sections/hero';
 import { GITHUB, doc } from '@/sections/links';
+import { SITE_URL } from '@/lib/catalog-feed';
+import { pageMeta } from '@/lib/seo';
 import { THEME } from '@/lib/theme';
 import { Nav } from '@/sections/nav';
 import { Origin } from '@/sections/origin';
@@ -21,10 +23,31 @@ const FOOTER_COLUMNS = [
   { title: 'Project', links: [{ label: 'GitHub', href: GITHUB }, { label: 'Licence', href: doc('LICENSE.md') }, { label: 'llms.txt', href: '/llms.txt' }] },
 ];
 
+const description =
+  "An open source video engine for agents. Write a video in TypeScript with Remotion's API or as an HTML page, and render it on the GPU with no browser.";
+
+export const metadata = pageMeta({ title: 'Kinetograph: make videos from code, without a browser', description, path: '/' });
+
+/** What search engines read about the project (schema.org). */
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Kinetograph',
+  description,
+  url: `${SITE_URL}/`,
+  image: `${SITE_URL}/film/poster.jpg`,
+  applicationCategory: 'MultimediaApplication',
+  operatingSystem: 'macOS, Windows, Linux',
+  license: 'https://www.apache.org/licenses/LICENSE-2.0',
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+  sameAs: [GITHUB, 'https://www.npmjs.com/package/kinetograph'],
+};
+
 export default function Page() {
   return (
     <RootProvider theme={THEME} search={{ enabled: false }}>
       <div className="min-h-screen overflow-x-clip bg-ground font-dm text-ink selection:bg-field selection:text-on-field">
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />
         <SmoothScroll />
         <RevealRoot />
         <div aria-hidden className="kg-frame" />

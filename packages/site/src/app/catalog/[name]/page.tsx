@@ -13,6 +13,7 @@ import { agentPrompt, items, pluginSlug, related } from '@/lib/library';
 import { manualSteps } from '@/lib/library-files';
 import { plugins } from '@/lib/catalog';
 import { sourceUrl } from '@/lib/plugin-markdown';
+import { pageMeta } from '@/lib/seo';
 import { pluginPages } from '@/lib/source';
 import { cn } from '@/lib/utils';
 
@@ -27,7 +28,7 @@ export function generateStaticParams(): Params[] {
 export async function generateMetadata(props: { params: Promise<Params> }): Promise<Metadata> {
   const { name } = await props.params;
   const item = items.find((i) => i.name === name);
-  return item ? { title: `${item.title} ${item.type} | Kinetograph`, description: item.description } : {};
+  return item ? pageMeta({ title: `${item.title} ${item.type} | Kinetograph`, description: item.description, path: `/catalog/${item.name}/`, image: item.poster }) : {};
 }
 
 const h2 = 'font-dm text-[22px] font-bold tracking-[-0.03em] text-ink';
