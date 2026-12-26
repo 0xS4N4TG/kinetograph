@@ -211,6 +211,16 @@ describe('<Scene3D> errors', () => {
     expect(only(<Scene3D width={10} height={10} />)).not.toHaveProperty('fog');
   });
 
+  it('takes a tone mapping curve and an exposure (issue #190)', () => {
+    const mapped = only(<Scene3D width={10} height={10} toneMapping="aces" exposure={turn} />);
+    expect(mapped.toneMapping).toBe('aces');
+    expect(mapped.exposure).toEqual(turn);
+    expect(only(<Scene3D width={10} height={10} exposure={0.8} />).exposure).toBe(0.8);
+    const plain = only(<Scene3D width={10} height={10} />);
+    expect(plain).not.toHaveProperty('toneMapping');
+    expect(plain).not.toHaveProperty('exposure');
+  });
+
   it('keeps the 3D elements inside a <Scene3D>', () => {
     expect(() => layersOf(<Mesh geometry={{ kind: 'box' }} />)).toThrow(/<Mesh> must be inside a <Scene3D>/);
     expect(() => layersOf(<Layer id="l"><AmbientLight /></Layer>)).toThrow(/<AmbientLight> must be inside a <Scene3D>/);

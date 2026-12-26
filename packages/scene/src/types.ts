@@ -1703,6 +1703,13 @@ export type Fog3DJson =
   | { color?: ColorString; density: number };
 
 /**
+ * How a 3D scene's light, which has no upper limit, is brought into the 0 to 1 of a picture: `none` leaves it, so
+ * what is above white clips; `reinhard` is `c / (1 + c)`; `aces` and `agx` are three.js's `ACESFilmicToneMapping` and
+ * `AgXToneMapping`. It covers lit and unlit colours and the environment background, not `fog`.
+ */
+export type ToneMapping3D = 'none' | 'reinhard' | 'aces' | 'agx';
+
+/**
  * Image-based lighting: an equirectangular picture of the surroundings. Its centre is toward +x and its top is +y, as
  * three.js reads it. It adds to the lights.
  */
@@ -1732,6 +1739,10 @@ export interface Scene3DLayer extends LayerBase {
   /** At most 8. */
   lights?: Light3DJson[];
   fog?: Fog3DJson;
+  /** The curve that brings light brighter than white into the picture. Default `none`: it clips. */
+  toneMapping?: ToneMapping3D;
+  /** What the scene's light is multiplied by before `toneMapping`. Not negative. Default 1. */
+  exposure?: Num;
   objects?: Object3DJson[];
 }
 

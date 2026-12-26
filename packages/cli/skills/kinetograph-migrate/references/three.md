@@ -29,6 +29,7 @@ Details: `../../kinetograph-markup/references/AUTHORING.md` section 6.6 and `../
 | `<Text>` from drei, `TextGeometry` | `<Text3D font size depth>text</Text3D>`; register the font first. `bevelEnabled` with `bevelThickness`, `bevelSize`, `bevelOffset`, `bevelSegments` is `bevel={{ thickness, size, offset, segments }}` |
 | `ExtrudeGeometry` from an SVG path | `<Extrude path size depth>`, with `bevel={{ thickness, size, offset, segments }}` for its bevel options |
 | `<Environment files>` (HDRI) | `environment` prop of `<Scene3D>`: an equirectangular `.hdr`, `.png` or `.jpg` |
+| the canvas's default tone mapping (ACES Filmic); `gl={{ toneMapping, toneMappingExposure }}` | `toneMapping="aces"` on `<Scene3D>` to keep the look: the default here is `none`, which clips. `AgXToneMapping` is `"agx"`, `ReinhardToneMapping` is `"reinhard"`, `toneMappingExposure` is `exposure`; `flat` or `NoToneMapping` needs nothing |
 | `useFrame((s, dt) => ...)`, `useThree` | not needed: compute from `useCurrentFrame()` and pass plain props |
 | rotation in radians | `rotation` is in **degrees**: multiply by `180 / Math.PI` |
 | `useLoader`, `Suspense`, `delayRender` for assets | not needed: `src` is read when the frame is drawn |

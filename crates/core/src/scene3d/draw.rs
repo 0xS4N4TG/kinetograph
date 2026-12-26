@@ -18,7 +18,7 @@ use super::mesh::{MeshData, primitive};
 use super::model::{Model, PoseDeform};
 use super::{
     Content3d, FogKind3d, MAX_LIGHTS, Resolved3d, ResolvedCamera3d, ResolvedLight3d,
-    ResolvedMaterial3d, Shadow3d,
+    ResolvedMaterial3d, Shadow3d, ToneMapping3d,
 };
 use crate::error::{Error, Result};
 use crate::text::TextEngine;
@@ -402,6 +402,9 @@ pub struct DrawScene {
     pub opaque: usize,
     pub environment: Option<EnvironmentDraw>,
     pub fog: Option<Fog>,
+    pub tone_mapping: ToneMapping3d,
+    /// What the scene's light is multiplied by before `tone_mapping`.
+    pub exposure: f32,
 }
 
 /// The environment map as the pass reads it.
@@ -842,6 +845,8 @@ impl Assets3d {
             opaque: opaque_count,
             environment,
             fog,
+            tone_mapping: scene.tone_mapping,
+            exposure: scene.exposure as f32,
         })
     }
 }
