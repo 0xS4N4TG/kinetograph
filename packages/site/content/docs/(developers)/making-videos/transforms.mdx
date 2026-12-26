@@ -76,6 +76,36 @@ export const Torus = () => {
 - `Camera3D` is a perspective camera, or an orthographic one with `type="orthographic"` and a `height`. A `PointLight` falls off with distance squared; its `range` is a limit, and 0 means none.
 - Shadows come from a `DirectionalLight` with `castShadow`; `environment` takes an equirectangular image to light the scene. There is no Three.js API behind it. The full props are in [AUTHORING.md](https://github.com/0xS4N4TG/kinetograph/blob/main/packages/cli/skills/kinetograph-markup/references/AUTHORING.md), section 6.6.
 
+### Pin a label to a 3D point
+
+`project3D` says where a point of the scene is drawn, so a 2D layer can follow it while the camera moves. Give it the point, the props of the `Camera3D` and the size of the `Scene3D`.
+
+```tsx title="src/Label.tsx"
+import { AbsoluteFill, Camera3D, Mesh, Scene3D, project3D, useCurrentFrame, type Project3DCamera } from '@kinetographdev/core';
+import { loadFont } from '@remotion/google-fonts/Inter';
+
+const { fontFamily } = loadFont('normal', { weights: ['400'] });
+
+export const Label = () => {
+  const frame = useCurrentFrame();
+  const camera: Project3DCamera = { fov: 40, position: [Math.sin(frame / 40) * 8, 2, Math.cos(frame / 40) * 8], target: [0, 0.5, 0] };
+  const tip = project3D([0, 1, 0], camera, { width: 960, height: 540 });
+  return (
+    <AbsoluteFill>
+      <Scene3D width={960} height={540}>
+        <Camera3D {...camera} />
+        <Mesh geometry={{ kind: 'box' }} position={[0, 0.5, 0]} material={{ color: '#c77dff', unlit: true }} />
+      </Scene3D>
+      {tip.visible ? <div style={{ position: 'absolute', left: tip.x, top: tip.y - 32, color: 'white', fontFamily, fontSize: 24 }}>Top</div> : null}
+    </AbsoluteFill>
+  );
+};
+```
+
+- `x` and `y` are in layer pixels from the top left of the scene's box. Add the scene's own `x` and `y` if it has any.
+- `depth` is 0 on the camera's near plane and 1 on its far plane. `visible` is false for a point outside the box or outside the near and far planes.
+- It takes plain numbers. Give a keyframed camera prop as its value at the frame.
+
 ## Suggested prompt
 
 ```txt title="Suggested prompt"
