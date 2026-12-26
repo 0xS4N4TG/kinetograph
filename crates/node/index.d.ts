@@ -192,6 +192,10 @@ export interface ExportOptions {
   audioBitrate?: number
   /** GIF only: the frames given are every nth of the composition's, and play at the frame rate over n. */
   everyNthFrame?: number
+  /** `pq` or `hlg`: write an HDR file (BT.2020, 10-bit; `h265`, `prores` or `vp9`) with that transfer curve. */
+  hdr?: string
+  /** With `hdr`: the light of the picture's white in nits (default 203; 1 to 10000 for `pq`, 1 to 1000 for `hlg`). */
+  hdrWhite?: number
 }
 
 /** What `resolveExport` decided. */
@@ -206,6 +210,10 @@ export interface ExportPlan {
   convertFormat: string
   /** `aac`, `opus` or `pcm`; absent for a GIF. */
   audioCodec?: string
+  /** `pq` or `hlg` for an HDR file; absent for SDR. `rgbaToYuv` takes it, with `hdrWhite`. */
+  hdr?: string
+  /** The light of the picture's white in nits, for an HDR file. */
+  hdrWhite?: number
 }
 
 /** What one frame's drawing left out or approximated (`Renderer.takeLeftOut`). */
@@ -448,6 +456,10 @@ export interface RenderSummary {
   encoder: string
   codec: string
   pixelFormat: string
+  /** `pq` or `hlg` for an HDR file; absent for SDR. */
+  hdr?: string
+  /** The light of the picture's white in nits, for an HDR file. */
+  hdrWhite?: number
   width: number
   height: number
   fps: number
@@ -487,9 +499,10 @@ export interface RgbaFrame {
  * would make of a straight-alpha RGBA8 frame, converted on the calling
  * thread. A render worker converts its own frames so that one encoder thread
  * only sends them (`VideoWriter.pushYuv`). `pixelFormat` is the plan's
- * `convertFormat` (`resolveExport`).
+ * `convertFormat` (`resolveExport`). For an HDR file, `hdr` and `hdrWhite`
+ * are the plan's too, and the planes hold the picture as that HDR signal.
  */
-export declare function rgbaToYuv(rgba: Buffer, width: number, height: number, pixelFormat?: string | undefined | null): Buffer
+export declare function rgbaToYuv(rgba: Buffer, width: number, height: number, pixelFormat?: string | undefined | null, hdr?: string | undefined | null, hdrWhite?: number | undefined | null): Buffer
 
 /**
  * A Rive file (`.riv`) played to a time, as the commands of a canvas layer

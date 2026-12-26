@@ -157,6 +157,8 @@ npx kinetograph render <entry> [-o <output.mp4>] [options]
 | `--video-bitrate <rate>` | A bit rate, such as `8M` or `2500k`. Not with `--crf`. |
 | `--pixel-format <name>` | `yuv420p` (default), `yuv422p`, `yuv444p`, `yuv420p10le`, `yuv422p10le` or `yuv444p10le`; `yuva444p10le` (ProRes 4444 and 4444-xq) or `yuva420p` (VP9) keep the alpha channel. |
 | `--prores-profile <name>` | With `--codec prores`: `proxy`, `light`, `standard`, `hq` (default), `4444` or `4444-xq`. |
+| `--hdr <curve>` | `pq` or `hlg`: an HDR file (BT.2020, 10-bit) with `--codec h265`, `prores` or `vp9`. The picture is the SDR render placed in the HDR signal. See [HDR video](/docs/rendering/hdr/). |
+| `--hdr-white <nits>` | With `--hdr`: the brightness of the picture's white. The default is 203. From 1 to 10000 for `pq`, and from 1 to 1000 for `hlg`. |
 | `--x264-preset <name>` | The speed of libx264 and libx265, from `ultrafast` to `placebo`. The default is `veryfast`. An error with any other encoder. |
 | `--audio-codec <name>` | `aac` (default for `.mp4` and `.mov`), `opus` (`.webm`) or `pcm` (`.mov`). |
 | `--audio-bitrate <rate>` | Total audio bit rate, such as `320k`. The default is 96 kbit/s per channel. Not for `pcm`. |

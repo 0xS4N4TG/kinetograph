@@ -17,6 +17,8 @@ export const EXPORT_FLAGS: OptionSpec[] = [
   { name: 'video-bitrate', type: 'string', description: 'Video bit rate, e.g. 8M or 2500k; not with --crf' },
   { name: 'pixel-format', type: 'string', description: 'yuv420p (default), yuv422p, yuv444p, or the 10-bit yuv420p10le, yuv422p10le, yuv444p10le; yuva444p10le (prores 4444) and yuva420p (vp9) keep alpha' },
   { name: 'prores-profile', type: 'string', description: 'With --codec prores: proxy, light, standard, hq (default), 4444 or 4444-xq' },
+  { name: 'hdr', type: 'string', description: 'Write an HDR file: pq or hlg (BT.2020, 10-bit; needs --codec h265, prores or vp9). The picture is the SDR render placed in the HDR signal with its white at --hdr-white; nothing is brighter than that' },
+  { name: 'hdr-white', type: 'number', description: "With --hdr: the brightness of the picture's white in nits (default 203; 1..10000 for pq, 1..1000 for hlg)" },
   { name: 'audio-codec', type: 'string', description: 'aac (default for .mp4 and .mov), opus (.webm), or pcm (.mov, default for prores)' },
   { name: 'audio-bitrate', type: 'string', description: 'Audio bit rate, e.g. 320k (aac and opus)' },
   { name: 'every-nth-frame', type: 'number', description: 'gif only: draw every nth frame and play at the frame rate over n (default 1)' },
@@ -28,7 +30,7 @@ export const SEQUENCE_FLAGS: OptionSpec[] = [
 ];
 
 /** The flags that shape a video file, which a sequence of images has none of. */
-const VIDEO_ONLY_FLAGS = ['codec', 'encoder', 'crf', 'x264-preset', 'video-bitrate', 'pixel-format', 'prores-profile', 'audio-codec', 'audio-bitrate', 'every-nth-frame'];
+const VIDEO_ONLY_FLAGS = ['codec', 'encoder', 'crf', 'x264-preset', 'video-bitrate', 'pixel-format', 'prores-profile', 'hdr', 'hdr-white', 'audio-codec', 'audio-bitrate', 'every-nth-frame'];
 
 /** The image format of `render --sequence`, or `undefined` for a video. Refused with `INVALID_ARG` when a flag does not fit. */
 export function parseSequenceFlags(options: Options): ImageFormat | undefined {
@@ -58,6 +60,9 @@ export function parseBitrate(flag: string, text: string): number {
   return Math.round(bits);
 }
 
+/** The brightest white each `--hdr` curve can place, in nits: the top of the PQ signal, and the nominal peak of an HLG display. */
+const HDR_MAX_WHITE = { pq: 10000, hlg: 1000 } as const;
+
 export interface ExportFlags {
   /** 1 unless `--scale` (or `--draft`, 0.5). */
   scale: number;
@@ -86,6 +91,18 @@ export function parseExportFlags(options: Options): ExportFlags {
   if (nth !== undefined && (!Number.isInteger(nth) || nth < 1)) {
     throw new CliError('INVALID_ARG', `--every-nth-frame must be a whole number of at least 1, got ${nth}`);
   }
+  const hdr = text('hdr')?.toLowerCase();
+  const hdrWhite = options['hdr-white'] as number | undefined;
+  if (hdr !== undefined && !(hdr in HDR_MAX_WHITE)) {
+    throw new CliError('INVALID_ARG', `--hdr must be pq or hlg, got "${text('hdr')}"`);
+  }
+  if (hdrWhite !== undefined) {
+    if (hdr === undefined) throw new CliError('INVALID_ARG', '--hdr-white only applies with --hdr pq or --hdr hlg');
+    const max = HDR_MAX_WHITE[hdr as keyof typeof HDR_MAX_WHITE];
+    if (!Number.isFinite(hdrWhite) || hdrWhite < 1 || hdrWhite > max) {
+      throw new CliError('INVALID_ARG', `--hdr-white for ${hdr} must be between 1 and ${max} nits, got ${hdrWhite}`);
+    }
+  }
   const audioBitrate = text('audio-bitrate');
   const exported: ExportOptions = {
     codec: text('codec'),
@@ -95,6 +112,8 @@ export function parseExportFlags(options: Options): ExportFlags {
     videoBitrate: videoBitrate === undefined ? undefined : parseBitrate('--video-bitrate', videoBitrate),
     pixelFormat: text('pixel-format'),
     proresProfile: text('prores-profile'),
+    hdr,
+    hdrWhite,
     audioCodec: text('audio-codec'),
     audioBitrate: audioBitrate === undefined ? undefined : parseBitrate('--audio-bitrate', audioBitrate),
     everyNthFrame: nth,

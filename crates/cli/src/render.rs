@@ -16,6 +16,7 @@ use std::time::Instant;
 use kinetograph_core::{Frame, PendingFrame, Renderer, Scene};
 
 use crate::encode::{self, AudioPcm, FrameEncoder, Resolved, Settings};
+use crate::hdr::Hdr;
 
 /// How many finished frames may wait for the encoder. With two, the GPU
 /// renders and reads back frame N+1 while frame N is being encoded, and
@@ -48,6 +49,8 @@ pub struct RenderSummary {
     pub codec: &'static str,
     /// The pixel format of the file (`yuv420p`, `yuv422p10le` ...).
     pub pixel_format: &'static str,
+    /// The HDR curve and white level of the file; `None` for an SDR file.
+    pub hdr: Option<Hdr>,
     pub width: u32,
     pub height: u32,
     pub fps: f64,
@@ -285,6 +288,7 @@ fn drive(
         encoder: plan.resolved.encoder.clone(),
         codec: plan.resolved.codec.name(),
         pixel_format: plan.resolved.pix.file_name(),
+        hdr: plan.resolved.hdr,
         width: plan.width,
         height: plan.height,
         fps: plan.fps,
@@ -553,7 +557,8 @@ impl VideoWriter {
 
     /// Queues a frame that was drawn and converted elsewhere (by another
     /// renderer, as the parallel `render` does): `yuv` is
-    /// `encode::rgba_to_yuv420` of its pixels. Frames come in increasing
+    /// `encode::rgba_to_yuv420` of its pixels (`encode::rgba_to_planes_hdr`
+    /// for another format or an HDR file). Frames come in increasing
     /// order, and not together with `push_frame`.
     pub fn push_converted(&mut self, frame: u32, yuv: Vec<u8>) -> Result<(), RenderError> {
         if let Some(last) = self.last.filter(|&last| frame <= last) {
@@ -624,6 +629,7 @@ impl VideoWriter {
             encoder: self.settings.encoder.clone(),
             codec: self.settings.codec.name(),
             pixel_format: self.settings.pix.file_name(),
+            hdr: self.settings.hdr,
             width: self.size.0,
             height: self.size.1,
             fps: self.fps / f64::from(self.settings.every_nth_frame),

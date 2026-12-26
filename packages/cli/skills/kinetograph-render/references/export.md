@@ -15,6 +15,7 @@ full contract is `AUTHORING.md` §9 in `kinetograph-markup/references/`.
 | `--x264-preset` | libx264 and libx265 speed: `ultrafast` ... `veryfast` (default) ... `medium` (as in Remotion) ... `placebo`; an error with any other encoder |
 | `--pixel-format` | `yuv420p` (default), `yuv422p`, `yuv444p`, `yuv420p10le`, `yuv422p10le`, `yuv444p10le`; `yuva444p10le` and `yuva420p` keep alpha (below) |
 | `--prores-profile` | With `--codec prores`: `proxy`, `light`, `standard`, `hq` (default), `4444`, `4444-xq` |
+| `--hdr pq\|hlg` | An HDR file (BT.2020, 10-bit) with `--codec h265`, `prores` or `vp9`; `--hdr-white NITS` sets the brightness of white (default 203) (below) |
 | `--audio-codec` | `aac` (default for `.mp4` and `.mov`), `opus` (`.webm`), `pcm` (`.mov`, default for prores); `--audio-bitrate 320k` for aac and opus |
 | `--every-nth-frame N` | gif only: draw every Nth frame and play at the frame rate over N |
 | `--encoder NAME` | An ffmpeg encoder for the codec, in place of the default (below) |
@@ -33,6 +34,16 @@ A video keeps transparency only with an alpha pixel format, and only for a frame
 - Alpha is written straight (not premultiplied). A composition with no `background` is transparent; a `.json` scene with
   none is black.
 - Players handle alpha, 4:2:2, 4:4:4 and 10-bit unevenly; 4:2:0 8-bit plays everywhere.
+
+## HDR
+
+`--hdr pq` (HDR10's curve) or `--hdr hlg` writes a BT.2020 10-bit file tagged with that curve, for `--codec h265`, `prores`
+or `vp9`. h264, gif and 8-bit pixel formats are refused, and an `.mp4` or `.mov` path needs `--codec h265` said.
+
+- The picture is the SDR render placed in the HDR signal: white sits at `--hdr-white` nits (default 203; up to 10000 for
+  `pq`, 1000 for `hlg`), and nothing is brighter than that. It does not add highlights or wider colours.
+- No mastering-display or content-light-level metadata is written.
+- Without `--hdr`, every file is BT.709 SDR, 10-bit formats included.
 
 ## Image sequence
 

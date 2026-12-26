@@ -146,7 +146,7 @@ function render(output: string, extra: string[], entry = 'index.tsx'): void {
   expect(r.status).toBe(0);
 }
 
-interface Stream { codec_type: string; codec_name: string; width?: number; height?: number; pix_fmt?: string; nb_frames?: string }
+interface Stream { codec_type: string; codec_name: string; width?: number; height?: number; pix_fmt?: string; nb_frames?: string; color_space?: string; color_primaries?: string; color_transfer?: string; color_range?: string }
 function probe(file: string): Stream[] {
   const out = spawnSync('ffprobe', ['-v', 'error', '-count_packets', '-show_streams', '-of', 'json', join(dir, file)], { encoding: 'utf8' }).stdout;
   return (JSON.parse(out) as { streams: Stream[] }).streams;
@@ -220,6 +220,12 @@ describe.skipIf(!ready)('render export options', () => {
       [['--every-nth-frame', '2'], 'gif'],
       [['--audio-codec', 'pcm'], 'aac'],
       [['--audio-codec', 'mp3'], 'unknown audio codec'],
+      [['--hdr', 'pq'], '--codec h265'],
+      [['--hdr', 'pq', '--codec', 'h264'], 'does not apply to h264'],
+      [['--hdr', 'hdr10', '--codec', 'h265'], 'pq or hlg'],
+      [['--hdr-white', '300', '--codec', 'h265'], '--hdr-white only applies with --hdr'],
+      [['--hdr', 'hlg', '--hdr-white', '2000', '--codec', 'h265'], 'between 1 and 1000 nits'],
+      [['--hdr', 'pq', '--codec', 'h265', '--pixel-format', 'yuv420p'], '10-bit'],
     ];
     for (const [flags, message] of cases) {
       const r = run(flags.includes('prores') ? 'bad.mov' : 'bad.mp4', flags);
@@ -276,6 +282,30 @@ describe.skipIf(!ready)('render export options', () => {
     // ProRes 4444 is 10-bit in the file; ffprobe names what its decoder gives.
     expect(video('p4444.mov').pix_fmt).toMatch(/^yuv444p1[02]le$/);
     expect(video('p10.mp4').pix_fmt).toBe('yuv420p10le');
+  });
+
+  const tags = (file: string): (string | undefined)[] => {
+    const v = video(file);
+    return [v.pix_fmt, v.color_space, v.color_primaries, v.color_transfer, v.color_range];
+  };
+
+  it('--hdr writes a 10-bit BT.2020 file tagged with its curve, and leaves a render without it BT.709', () => {
+    render('hdr-pq.mov', ['--codec', 'prores', '--hdr', 'pq', '--range', '0..10']);
+    render('hdr-hlg.webm', ['--hdr', 'hlg', '--hdr-white', '400', '--range', '0..10']);
+    render('hdr-pq.mp4', ['--codec', 'h265', '--hdr', 'pq', '--range', '0..10']);
+    render('sdr.mov', ['--codec', 'prores', '--range', '0..10']);
+    expect(tags('hdr-pq.mov')).toEqual(['yuv422p10le', 'bt2020nc', 'bt2020', 'smpte2084', 'tv']);
+    expect(tags('hdr-hlg.webm')).toEqual(['yuv420p10le', 'bt2020nc', 'bt2020', 'arib-std-b67', 'tv']);
+    expect(tags('hdr-pq.mp4')).toEqual(['yuv420p10le', 'bt2020nc', 'bt2020', 'smpte2084', 'tv']);
+    expect(tags('sdr.mov')).toEqual(['yuv422p10le', 'bt709', 'bt709', 'bt709', 'tv']);
+  });
+
+  it('--hdr gives the same pictures whether one thread converts them or the workers do', () => {
+    // 130 frames are three chunks, so two workers both draw and convert.
+    render('hdr-one.mov', ['--codec', 'prores', '--hdr', 'hlg', '--concurrency', '1'], 'mode.tsx');
+    render('hdr-two.mov', ['--codec', 'prores', '--hdr', 'hlg', '--concurrency', '2'], 'mode.tsx');
+    expect(tags('hdr-two.mov')).toEqual(['yuv422p10le', 'bt2020nc', 'bt2020', 'arib-std-b67', 'tv']);
+    expect(frames('hdr-two.mov')).toEqual(frames('hdr-one.mov'));
   });
 
   it('writes the audio codec the container takes, and --audio-bitrate sets its rate', () => {

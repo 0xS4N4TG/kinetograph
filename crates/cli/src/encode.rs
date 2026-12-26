@@ -7,12 +7,16 @@
 //! dropped, not composited, unless an alpha pixel format is asked for (`yuva444p10le` for ProRes 4444, `yuva420p` for
 //! VP9): a scene whose background is transparent shows its straight colours where it is clear (black, for the empty
 //! pixels the renderer writes). Give the scene an opaque `background` for video, or ask for alpha.
+//!
+//! With `Settings::hdr` the file is HDR instead: the frames are converted by `hdr::rgba_to_planes` to 10-bit BT.2020
+//! with a PQ or HLG transfer curve, the picture's white at `Settings::hdr_white` nits, and the stream is tagged so.
 
 use std::ffi::c_int;
 use std::path::Path;
 use std::sync::{Mutex, Once, OnceLock};
 
 use crate::external::{self, ExternalEncoder};
+use crate::hdr::{self, Hdr};
 use ffmpeg::codec::{self, Flags as CodecFlags};
 use ffmpeg::format::{self, Pixel};
 use ffmpeg::software::scaling::{self, Flags as ScaleFlags};
@@ -410,6 +414,19 @@ impl Pix {
         matches!(self, Pix::Yuva420p | Pix::Yuva444p10)
     }
 
+    /// Whether the samples are 10 bits or more: the formats an HDR signal can be written in (`hdr::rgba_to_planes`).
+    pub fn is_ten_bit(self) -> bool {
+        matches!(
+            self,
+            Pix::Yuv420p10
+                | Pix::Yuv422p10
+                | Pix::Yuv444p10
+                | Pix::Yuva444p10
+                | Pix::P210
+                | Pix::P416
+        )
+    }
+
     /// Whether a converter must be made anew for each picture: the dithering that reduces RGB to 3-3-2 carries its
     /// error from one picture to the next, so a picture would depend on the ones the converter saw before it, and a
     /// render worker sees other frames than the encoder thread does.
@@ -508,6 +525,10 @@ pub struct Settings {
     /// The longest time between keyframes, in seconds, for every encoder that is not intra-only; the encoder's own
     /// default (`sets_gop`) when left out.
     pub keyframe_seconds: Option<f64>,
+    /// `pq` or `hlg`: write an HDR file (BT.2020, 10-bit) with that transfer curve; SDR BT.709 when left out.
+    pub hdr: Option<String>,
+    /// With `hdr`: the light of the picture's white in nits, 1 to 10000 for PQ and 1 to 1000 for HLG; default 203.
+    pub hdr_white: Option<f64>,
 }
 
 /// `Settings` checked against the output path and the ffmpeg that is linked: everything the encoder needs to open.
@@ -528,6 +549,8 @@ pub struct Resolved {
     /// 1 unless `Settings::every_nth_frame` says.
     pub every_nth_frame: u32,
     pub keyframe_seconds: Option<f64>,
+    /// The HDR curve and white level; `None` for an SDR BT.709 file.
+    pub hdr: Option<Hdr>,
 }
 
 /// The presets `--x264-preset` takes, fastest first: libx264's and libx265's `-preset` names.
@@ -624,6 +647,38 @@ pub fn resolve(
             });
         }
     };
+
+    // HDR: the curve, the white level, and a codec that has 10-bit formats.
+    let hdr = match (settings.hdr.as_deref(), settings.hdr_white) {
+        (None, None) => None,
+        (None, Some(_)) => {
+            return Err("--hdr-white only applies with --hdr pq or --hdr hlg".into());
+        }
+        (Some(name), white) => Some(Hdr::parse(name, white)?),
+    };
+    if hdr.is_some() {
+        match codec {
+            Codec::H265 | Codec::ProRes | Codec::Vp9 => {}
+            // No codec was asked for: say which to ask for, as the default must not change with another flag.
+            Codec::H264 if explicit.is_none() && settings.encoder.is_none() => {
+                return Err(format!(
+                    "--hdr needs a 10-bit codec, and {} is written as h264 by default: add --codec h265 (or --codec \
+                     prores with a .mov path, or use a .webm path for vp9)",
+                    path.display()
+                ));
+            }
+            Codec::H264 => {
+                return Err(
+                    "--hdr does not apply to h264: use --codec h265, prores or vp9".into(),
+                );
+            }
+            Codec::Gif => {
+                return Err(
+                    "--hdr does not apply to gif, which has 256 colours: use --codec h265, prores or vp9".into(),
+                );
+            }
+        }
+    }
 
     // Quality.
     if settings.crf.is_some() && settings.video_bitrate.is_some() {
@@ -761,9 +816,18 @@ pub fn resolve(
                     p.name()
                 ));
             }
+            // An HDR signal needs 10 bits: 8 would band.
+            None if hdr.is_some() => Pix::Yuv420p10,
             asked => asked.unwrap_or(Pix::Yuv420p),
         },
     };
+    if hdr.is_some() && !wanted.is_ten_bit() {
+        return Err(format!(
+            "--hdr needs a 10-bit pixel format, not {}: use yuv420p10le (the default with --hdr), yuv422p10le or \
+             yuv444p10le",
+            wanted.name()
+        ));
+    }
 
     // Encoder.
     let encoder = match settings.encoder.as_deref() {
@@ -924,6 +988,7 @@ pub fn resolve(
         audio_bitrate: settings.audio_bitrate,
         every_nth_frame,
         keyframe_seconds: settings.keyframe_seconds,
+        hdr,
     })
 }
 
@@ -1048,6 +1113,21 @@ pub fn rgba_to_planes(rgba: &[u8], width: u32, height: u32, pix: Pix) -> Result<
     })
 }
 
+/// `rgba_to_planes` for a file that may be HDR: with `hdr`, the planes hold the picture as that HDR signal
+/// (`hdr::rgba_to_planes`), in the same layout; without, they are the SDR BT.709 planes.
+pub fn rgba_to_planes_hdr(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    pix: Pix,
+    hdr: Option<Hdr>,
+) -> Result<Vec<u8>, String> {
+    match hdr {
+        Some(hdr) => hdr::rgba_to_planes(rgba, width as usize, height as usize, pix, hdr),
+        None => rgba_to_planes(rgba, width, height, pix),
+    }
+}
+
 /// Whether `settings` is written by the separate ffmpeg program rather than the linked one: its encoder is not linked.
 pub fn is_external(settings: &Resolved) -> bool {
     !has_linked_encoder(&settings.encoder) && external::has_encoder(&settings.encoder)
@@ -1114,6 +1194,8 @@ pub struct VideoEncoder {
     /// The caller's pixels, reused for every frame.
     rgba: frame::Video,
     pix: Pix,
+    /// Set for an HDR file: `push` converts with `hdr::rgba_to_planes`, not the scaler.
+    hdr: Option<Hdr>,
     width: u32,
     height: u32,
     time_base: Rational,
@@ -1155,6 +1237,14 @@ pub(crate) fn threads_for(encoder: &str) -> Option<&'static str> {
 
 /// libx265's `x265-params`: quiet, and a worker pool of a fixed size, not one thread a core (`threads_for`).
 pub(crate) const X265_PARAMS: &str = "log-level=error:pools=16";
+
+/// The transfer characteristic an HDR stream is tagged with.
+fn hdr_transfer(hdr: Hdr) -> color::TransferCharacteristic {
+    match hdr.curve {
+        hdr::Curve::Pq => color::TransferCharacteristic::SMPTE2084,
+        hdr::Curve::Hlg => color::TransferCharacteristic::ARIB_STD_B67,
+    }
+}
 
 /// Sets the options of the encoder `settings.encoder` for `quality` etc. `video` is the not yet opened context.
 fn encoder_options(
@@ -1288,7 +1378,13 @@ impl VideoEncoder {
         video.set_format(settings.pix.pixel());
         video.set_time_base(time_base);
         video.set_frame_rate(Some(Rational(fps_num, fps_den)));
-        if settings.pix.is_yuv() {
+        if let Some(hdr) = settings.hdr {
+            // BT.2020 non-constant luminance, limited range, and the curve the planes were made with.
+            video.set_colorspace(color::Space::BT2020NCL);
+            video.set_color_range(color::Range::MPEG);
+            video.set_color_primaries(color::Primaries::BT2020);
+            video.set_color_transfer_characteristic(hdr_transfer(hdr));
+        } else if settings.pix.is_yuv() {
             video.set_colorspace(color::Space::BT709);
             video.set_color_range(color::Range::MPEG);
             video.set_color_primaries(color::Primaries::BT709);
@@ -1340,6 +1436,7 @@ impl VideoEncoder {
             scaler,
             rgba: frame::Video::new(Pixel::RGBA, width, height),
             pix: settings.pix,
+            hdr: settings.hdr,
             width,
             height,
             time_base,
@@ -1361,6 +1458,13 @@ impl VideoEncoder {
                 self.height
             ));
         }
+        if let Some(hdr) = self.hdr {
+            let timer = kinetograph_core::profile::start();
+            let planes =
+                hdr::rgba_to_planes(rgba, self.width as usize, self.height as usize, self.pix, hdr)?;
+            kinetograph_core::profile::add_shared_since("encoder_convert", timer);
+            return self.push_yuv(&planes);
+        }
         let stride = self.rgba.stride(0);
         let dst = self.rgba.data_mut(0);
         for (y, line) in rgba.chunks_exact(row).enumerate() {
@@ -1379,7 +1483,8 @@ impl VideoEncoder {
         self.send(converted)
     }
 
-    /// Encodes the next frame from planes converted elsewhere (`rgba_to_planes` with this encoder's format).
+    /// Encodes the next frame from planes converted elsewhere (`rgba_to_planes_hdr` with this encoder's format and
+    /// HDR setting).
     pub fn push_yuv(&mut self, planes: &[u8]) -> Result<(), String> {
         let mut picture = frame::Video::new(self.pix.pixel(), self.width, self.height);
         let layout = self.pix.planes(self.width as usize, self.height as usize);
@@ -1418,6 +1523,13 @@ impl VideoEncoder {
     }
 
     fn send(&mut self, mut yuv: frame::Video) -> Result<(), String> {
+        if let Some(hdr) = self.hdr {
+            // prores_ks writes the tags of each picture, not the encoder's, into the frame header.
+            yuv.set_color_space(color::Space::BT2020NCL);
+            yuv.set_color_range(color::Range::MPEG);
+            yuv.set_color_primaries(color::Primaries::BT2020);
+            yuv.set_color_transfer_characteristic(hdr_transfer(hdr));
+        }
         yuv.set_pts(Some(self.next_pts));
         self.next_pts += 1;
         self.encoder
@@ -3280,6 +3392,434 @@ mod tests {
                     == rgba_to_planes(&opaque, w, h, pix).unwrap(),
                 "{pix:?}"
             );
+        }
+    }
+
+    /// `resolve` with every encoder there, so that only the settings decide.
+    fn ask_hdr(
+        codec: Option<Codec>,
+        out: &str,
+        macos: bool,
+        edit: impl FnOnce(&mut Settings),
+    ) -> Result<Resolved, String> {
+        let mut settings = Settings {
+            codec,
+            ..Settings::default()
+        };
+        edit(&mut settings);
+        resolve(&settings, Path::new(out), macos, |_| true)
+    }
+
+    #[test]
+    fn hdr_defaults_to_ten_bit_420_and_the_reference_white() {
+        let pq = |s: &mut Settings| s.hdr = Some("pq".into());
+        let hlg = |s: &mut Settings| s.hdr = Some("HLG".into());
+        let r = ask_hdr(Some(Codec::H265), "a.mp4", false, pq).unwrap();
+        assert_eq!((r.pix, r.encoder.as_str()), (Pix::Yuv420p10, "libx265"));
+        assert_eq!(
+            r.hdr,
+            Some(Hdr {
+                curve: hdr::Curve::Pq,
+                white: 203.0
+            })
+        );
+        // A .webm path is VP9 without asking, so HDR needs no codec there.
+        let r = ask_hdr(None, "a.webm", false, hlg).unwrap();
+        assert_eq!((r.codec, r.pix), (Codec::Vp9, Pix::Yuv420p10));
+        assert_eq!(
+            r.hdr,
+            Some(Hdr {
+                curve: hdr::Curve::Hlg,
+                white: 203.0
+            })
+        );
+        // ProRes keeps the format of its profile, which is 10-bit already.
+        let r = ask_hdr(Some(Codec::ProRes), "a.mov", false, pq).unwrap();
+        assert_eq!((r.pix, r.encoder.as_str()), (Pix::Yuv422p10, "prores_ks"));
+        let r = ask_hdr(Some(Codec::ProRes), "a.mov", false, |s| {
+            s.hdr = Some("pq".into());
+            s.prores_profile = Some("4444".into());
+            s.pixel_format = Some("yuva444p10le".into());
+        })
+        .unwrap();
+        assert_eq!(r.pix, Pix::Yuva444p10);
+        // The hardware ProRes encoder of macOS takes the same pictures in its own layouts.
+        let r = ask_hdr(Some(Codec::ProRes), "a.mov", true, pq).unwrap();
+        assert_eq!((r.pix, r.encoder.as_str()), (Pix::P210, "prores_videotoolbox"));
+        assert!(r.hdr.is_some());
+        // The other 10-bit formats, and a white level of one's own up to the top of each curve.
+        for (format, want) in [
+            ("yuv420p10le", Pix::Yuv420p10),
+            ("yuv422p10le", Pix::Yuv422p10),
+            ("yuv444p10le", Pix::Yuv444p10),
+        ] {
+            for codec in [Codec::H265, Codec::Vp9] {
+                let out = if codec == Codec::Vp9 { "a.webm" } else { "a.mov" };
+                let r = ask_hdr(Some(codec), out, false, |s| {
+                    s.hdr = Some("hlg".into());
+                    s.hdr_white = Some(1000.0);
+                    s.pixel_format = Some(format.into());
+                })
+                .unwrap();
+                assert_eq!(r.pix, want);
+                assert_eq!(r.hdr.unwrap().white, 1000.0);
+            }
+        }
+        for white in [1.0, 300.0, 10000.0] {
+            let r = ask_hdr(Some(Codec::H265), "a.mp4", false, |s| {
+                s.hdr = Some("pq".into());
+                s.hdr_white = Some(white);
+            })
+            .unwrap();
+            assert_eq!(r.hdr.unwrap().white, white);
+        }
+        // Without --hdr nothing changes.
+        let r = ask_hdr(Some(Codec::H265), "a.mp4", false, |_| {}).unwrap();
+        assert_eq!((r.pix, r.hdr), (Pix::Yuv420p, None));
+    }
+
+    #[test]
+    fn hdr_refuses_what_cannot_hold_it() {
+        let refused = |codec: Option<Codec>, out: &str, edit: &dyn Fn(&mut Settings)| -> String {
+            ask_hdr(codec, out, false, |s| {
+                s.hdr = Some("pq".into());
+                edit(s);
+            })
+            .expect_err(out)
+        };
+        // The default codec of an .mp4 or .mov path is not changed behind the user's back.
+        for out in ["a.mp4", "a.mov"] {
+            let msg = refused(None, out, &|_| {});
+            assert!(msg.contains("--codec h265") && msg.contains(out), "{msg}");
+        }
+        let msg = refused(Some(Codec::H264), "a.mp4", &|_| {});
+        assert!(msg.contains("does not apply to h264") && msg.contains("h265, prores or vp9"), "{msg}");
+        let msg = refused(None, "a.mp4", &|s| s.encoder = Some("libx264".into()));
+        assert!(msg.contains("does not apply to h264"), "{msg}");
+        for codec in [None, Some(Codec::Gif)] {
+            let msg = refused(codec, "a.gif", &|_| {});
+            assert!(msg.contains("does not apply to gif"), "{msg}");
+        }
+        // 8-bit formats, the VP9 alpha one included.
+        for (codec, out, format) in [
+            (Codec::H265, "a.mp4", "yuv420p"),
+            (Codec::H265, "a.mp4", "yuv444p"),
+            (Codec::Vp9, "a.webm", "yuv422p"),
+            (Codec::Vp9, "a.webm", "yuva420p"),
+        ] {
+            let msg = refused(Some(codec), out, &|s| s.pixel_format = Some(format.into()));
+            assert!(
+                msg.contains("10-bit") && msg.contains(format) && msg.contains("yuv420p10le"),
+                "{msg}"
+            );
+        }
+        // A white level the curve cannot hold.
+        for (curve, white, top) in [
+            ("pq", 0.5, "10000"),
+            ("pq", 10001.0, "10000"),
+            ("pq", f64::NAN, "10000"),
+            ("pq", -203.0, "10000"),
+            ("hlg", 1001.0, "1000 nits"),
+            ("hlg", 0.0, "1000 nits"),
+        ] {
+            let msg = ask_hdr(Some(Codec::H265), "a.mp4", false, |s| {
+                s.hdr = Some(curve.into());
+                s.hdr_white = Some(white);
+            })
+            .unwrap_err();
+            assert!(msg.contains("--hdr-white") && msg.contains(top), "{msg}");
+        }
+        // A white level with no curve, and a curve that is not one.
+        let msg = ask_hdr(Some(Codec::H265), "a.mp4", false, |s| s.hdr_white = Some(203.0))
+            .unwrap_err();
+        assert!(msg.contains("--hdr-white only applies with --hdr"), "{msg}");
+        let msg = ask_hdr(Some(Codec::H265), "a.mp4", false, |s| s.hdr = Some("hdr10".into()))
+            .unwrap_err();
+        assert!(msg.contains("hdr10") && msg.contains("pq or hlg"), "{msg}");
+    }
+
+    /// What reading an HDR file back found.
+    struct HdrFile {
+        format: Pixel,
+        /// The codec profile number, as ffmpeg numbers them.
+        profile: i32,
+        /// Matrix, primaries, transfer and range of the stream, as the demuxer and the decoder's first look give them.
+        stream: (
+            color::Space,
+            color::Primaries,
+            color::TransferCharacteristic,
+            color::Range,
+        ),
+        /// The same of the first decoded picture: what the bitstream itself says, for the codecs that say it.
+        picture: (
+            color::Space,
+            color::Primaries,
+            color::TransferCharacteristic,
+            color::Range,
+        ),
+        /// The mean Y', Cb and Cr codes of the middle of the left half of the first picture.
+        left: [f64; 3],
+        frames: usize,
+    }
+
+    /// The mean of the 16-bit samples of `plane` over the middle of the left half of `picture`.
+    fn left_mean(picture: &frame::Video, plane: usize) -> f64 {
+        let (w, h) = (
+            picture.plane_width(plane) as usize,
+            picture.plane_height(plane) as usize,
+        );
+        let (stride, data) = (picture.stride(plane), picture.data(plane));
+        let (mut sum, mut n) = (0.0, 0.0);
+        for y in h / 4..h * 3 / 4 {
+            for x in w / 8..w * 3 / 8 {
+                let at = y * stride + x * 2;
+                sum += f64::from(u16::from_le_bytes([data[at], data[at + 1]]));
+                n += 1.0;
+            }
+        }
+        sum / n
+    }
+
+    fn read_hdr(path: &Path) -> HdrFile {
+        let mut input = format::input(path).unwrap();
+        let index = input
+            .streams()
+            .best(ffmpeg::media::Type::Video)
+            .unwrap()
+            .index();
+        let parameters = input.stream(index).unwrap().parameters();
+        let mut decoder = codec::context::Context::from_parameters(parameters)
+            .unwrap()
+            .decoder()
+            .video()
+            .unwrap();
+        let stream = (
+            decoder.color_space(),
+            decoder.color_primaries(),
+            decoder.color_transfer_characteristic(),
+            decoder.color_range(),
+        );
+        // SAFETY: the decoder is open and live.
+        let profile = unsafe { (*decoder.as_ptr()).profile };
+        let mut first: Option<frame::Video> = None;
+        let mut frames = 0;
+        let mut take = |decoder: &mut ffmpeg::decoder::Video| {
+            let mut picture = frame::Video::empty();
+            while decoder.receive_frame(&mut picture).is_ok() {
+                frames += 1;
+                if first.is_none() {
+                    first = Some(picture.clone());
+                }
+            }
+        };
+        for (stream, packet) in input.packets() {
+            if stream.index() == index {
+                decoder.send_packet(&packet).unwrap();
+                take(&mut decoder);
+            }
+        }
+        decoder.send_eof().unwrap();
+        take(&mut decoder);
+        let first = first.expect("no picture was decoded");
+        HdrFile {
+            format: first.format(),
+            profile,
+            stream,
+            picture: (
+                first.color_space(),
+                first.color_primaries(),
+                first.color_transfer_characteristic(),
+                first.color_range(),
+            ),
+            left: [0, 1, 2].map(|plane| left_mean(&first, plane)),
+            frames,
+        }
+    }
+
+    /// Writes six small pictures, white on the left and red on the right, as `settings` says, half of them converted
+    /// by the encoder (`push`) and half elsewhere (`rgba_to_planes_hdr` and `push_yuv`, what a render worker does), and
+    /// reads the file back.
+    fn hdr_round_trip(file: &str, settings: &Settings) -> (Resolved, HdrFile) {
+        let dir = std::env::temp_dir().join(format!("kinetograph-hdr-{file}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(file);
+        let (w, h) = (64_u32, 48_u32);
+        let rgba: Vec<u8> = (0..w * h)
+            .flat_map(|p| {
+                if p % w < w / 2 {
+                    [255, 255, 255, 255]
+                } else {
+                    [255, 0, 0, 255]
+                }
+            })
+            .collect();
+        let r = resolve(settings, &path, false, has_encoder).unwrap();
+        let mut encoder = FrameEncoder::create(&path, w, h, 30.0, &r).unwrap();
+        for i in 0..6 {
+            if i % 2 == 0 {
+                encoder.push(&rgba).unwrap();
+            } else {
+                let planes = rgba_to_planes_hdr(&rgba, w, h, r.pix, r.hdr).unwrap();
+                encoder.push_yuv(&planes).unwrap();
+            }
+        }
+        assert_eq!(encoder.finish().unwrap(), 6);
+        let read = read_hdr(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        (r, read)
+    }
+
+    /// The tags an HDR file must carry, and the luma code of white at 203 nits: 64 + 876 * 0.5807 for PQ and
+    /// 64 + 876 * 0.75 for HLG (ITU-R BT.2408).
+    fn check_hdr(name: &str, read: &HdrFile, curve: &str, format: Pixel) {
+        let (transfer, white) = match curve {
+            "pq" => (color::TransferCharacteristic::SMPTE2084, 573.0),
+            _ => (color::TransferCharacteristic::ARIB_STD_B67, 721.0),
+        };
+        let want = (
+            color::Space::BT2020NCL,
+            color::Primaries::BT2020,
+            transfer,
+            color::Range::MPEG,
+        );
+        assert_eq!(read.stream, want, "{name} {curve}: the stream's tags");
+        assert_eq!(read.picture, want, "{name} {curve}: the decoded picture's tags");
+        assert_eq!(read.format, format, "{name} {curve}");
+        assert_eq!(read.frames, 6, "{name} {curve}");
+        let [y, cb, cr] = read.left;
+        assert!((y - white).abs() <= 3.0, "{name} {curve}: white has luma {y}, not {white}");
+        assert!(
+            (cb - 512.0).abs() <= 3.0 && (cr - 512.0).abs() <= 3.0,
+            "{name} {curve}: white has chroma {cb}, {cr}"
+        );
+    }
+
+    #[test]
+    fn prores_hdr_is_tagged_bt2020_and_keeps_white_at_its_level() {
+        init();
+        for curve in ["pq", "hlg"] {
+            let (r, read) = hdr_round_trip(
+                "a.mov",
+                &Settings {
+                    codec: Some(Codec::ProRes),
+                    hdr: Some(curve.into()),
+                    ..Settings::default()
+                },
+            );
+            assert_eq!(r.encoder, "prores_ks");
+            check_hdr("prores", &read, curve, Pixel::YUV422P10LE);
+        }
+    }
+
+    #[test]
+    fn vp9_hdr_is_ten_bit_profile_2_tagged_bt2020_and_keeps_white_at_its_level() {
+        init();
+        for curve in ["pq", "hlg"] {
+            let (r, read) = hdr_round_trip(
+                "a.webm",
+                &Settings {
+                    hdr: Some(curve.into()),
+                    ..Settings::default()
+                },
+            );
+            assert_eq!(r.encoder, "libvpx-vp9");
+            check_hdr("vp9", &read, curve, Pixel::YUV420P10LE);
+            // 10-bit 4:2:0 is profile 2 of VP9.
+            assert_eq!(read.profile, 2, "vp9 {curve}");
+        }
+    }
+
+    /// libx265 is in the external ffmpeg only: the tags must reach the bitstream (the decoded picture's tags are the
+    /// ones of the stream's VUI), not just the container.
+    #[test]
+    fn h265_hdr_is_main_10_tagged_bt2020_in_the_bitstream_and_keeps_white_at_its_level() {
+        init();
+        if !has_encoder("libx265") {
+            eprintln!("skipped: no ffmpeg with libx265 (set KINETOGRAPH_FFMPEG)");
+            return;
+        }
+        for (curve, file) in [("pq", "a.mp4"), ("hlg", "a.mov")] {
+            let (r, read) = hdr_round_trip(
+                file,
+                &Settings {
+                    codec: Some(Codec::H265),
+                    hdr: Some(curve.into()),
+                    ..Settings::default()
+                },
+            );
+            assert_eq!(r.encoder, "libx265");
+            check_hdr("h265", &read, curve, Pixel::YUV420P10LE);
+            // Main 10.
+            assert_eq!(read.profile, 2, "h265 {curve}");
+        }
+    }
+
+    /// A white level of one's own moves the code of white: 300 nits is 0.6219 of the PQ signal, code 609.
+    #[test]
+    fn the_white_level_moves_the_code_of_white() {
+        init();
+        let (_, read) = hdr_round_trip(
+            "white.mov",
+            &Settings {
+                codec: Some(Codec::ProRes),
+                hdr: Some("pq".into()),
+                hdr_white: Some(300.0),
+                ..Settings::default()
+            },
+        );
+        assert!((read.left[0] - 609.0).abs() <= 3.0, "{}", read.left[0]);
+    }
+
+    /// The video packets are copied when audio is muxed in: the copy keeps the HDR tags.
+    #[test]
+    fn hdr_tags_survive_muxing_audio() {
+        init();
+        let dir = std::env::temp_dir().join(format!("kinetograph-hdr-audio-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (video, out) = (dir.join("video.mov"), dir.join("out.mov"));
+        let settings = Settings {
+            codec: Some(Codec::ProRes),
+            hdr: Some("hlg".into()),
+            ..Settings::default()
+        };
+        let r = resolve(&settings, &out, false, has_encoder).unwrap();
+        let (w, h) = (64_u32, 48_u32);
+        let rgba: Vec<u8> = (0..w * h).flat_map(|_| [255, 255, 255, 255]).collect();
+        let mut encoder = VideoEncoder::create(&video, w, h, 30.0, &r).unwrap();
+        for _ in 0..6 {
+            encoder.push(&rgba).unwrap();
+        }
+        encoder.finish().unwrap();
+        let tone: Vec<f32> = (0..9600).map(|i| (i as f32 * 0.05).sin() * 0.25).collect();
+        let pcm = AudioPcm {
+            sample_rate: 48000,
+            channels: &[&tone, &tone],
+        };
+        mux_audio(&video, &out, &pcm, &r).unwrap();
+        let read = read_hdr(&out);
+        let _ = std::fs::remove_dir_all(&dir);
+        check_hdr("prores with audio", &read, "hlg", Pixel::YUV422P10LE);
+    }
+
+    /// An SDR conversion does not go near the HDR converter: `rgba_to_planes_hdr` without `hdr` is `rgba_to_planes`.
+    #[test]
+    fn without_hdr_the_planes_are_the_sdr_ones() {
+        let (w, h) = (16_u32, 8_u32);
+        let rgba: Vec<u8> = (0..w * h)
+            .flat_map(|p| [(p * 7) as u8, (p * 3) as u8, 200, 255])
+            .collect();
+        for pix in [Pix::Yuv420p, Pix::Yuv420p10, Pix::Yuv444p10, Pix::Yuva444p10] {
+            let sdr = rgba_to_planes(&rgba, w, h, pix).unwrap();
+            assert_eq!(rgba_to_planes_hdr(&rgba, w, h, pix, None).unwrap(), sdr);
+            if pix.is_ten_bit() {
+                let placed = Hdr {
+                    curve: hdr::Curve::Pq,
+                    white: 203.0,
+                };
+                let hdr = rgba_to_planes_hdr(&rgba, w, h, pix, Some(placed)).unwrap();
+                assert_eq!(hdr.len(), sdr.len());
+                assert_ne!(hdr, sdr, "{}", pix.name());
+            }
         }
     }
 

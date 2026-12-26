@@ -59,7 +59,7 @@ npx kinetograph render html/index.html --scale 2 --pixel-format yuv420p10le --co
 
 - ProRes is 10-bit. `hq` is the default profile, and the `4444` profiles are 4:4:4.
 - `--pixel-format` takes 10-bit formats such as `yuv420p10le`, `yuv422p10le` and `yuv444p10le`. Players handle 10-bit H.264 and H.265 unevenly, while 8-bit 4:2:0 plays everywhere.
-- Output is tagged BT.709 SDR whatever the pixel format. See [HDR video](/docs/rendering/hdr/).
+- Output is tagged BT.709 SDR whatever the pixel format, unless `--hdr` is given. See [HDR video](/docs/rendering/hdr/).
 
 Lower `--crf` for quality, or set `--video-bitrate`. The [CLI reference](/docs/reference/cli/#render) lists every flag.
 
