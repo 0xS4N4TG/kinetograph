@@ -3,6 +3,12 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## Unreleased
+
+### Added
+
+- `render --hdr pq` and `--hdr hlg` write an HDR file: BT.2020, 10-bit, tagged with the curve, for `--codec h265`, `prores` and `vp9`. The picture is the SDR render placed in the HDR signal, its white at `--hdr-white` nits (default 203); nothing is brighter than that, and no mastering metadata is written (#196).
+
 ## 0.4.4 (2026-12-23)
 
 ### Fixed

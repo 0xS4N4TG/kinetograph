@@ -186,12 +186,14 @@ function result(summary: RenderResult, wallMs: number, sequence: boolean) {
         (summary.artifacts.length > 0 ? `; also wrote ${summary.artifacts.join(', ')}` : ''),
     };
   }
+  // An HDR file says its curve and where the picture's white sits.
+  const hdr = summary.hdr ? ` HDR ${summary.hdr.toUpperCase()} (white at ${summary.hdrWhite} nits)` : '';
   return {
     data: { ...summary, wallMs },
     text:
       `wrote ${summary.output} (${summary.width}x${summary.height}, ${summary.frames} frames ` +
       (summary.repeated > 0 ? `(${summary.repeated} the same as the frame before, not drawn again) ` : '') +
-      `${summary.first}..=${summary.last} at ${summary.fps} fps, ${summary.codec} by ${summary.encoder}, ${summary.pixelFormat}, ` +
+      `${summary.first}..=${summary.last} at ${summary.fps} fps, ${summary.codec} by ${summary.encoder}, ${summary.pixelFormat}${hdr}, ` +
       `${summary.audio ? 'with audio' : 'no audio'}, ${summary.msPerFrame.toFixed(2)} ms/frame in the encoder${unsupported}, ` +
       `${wallMs.toFixed(0)} ms in all)` +
       (summary.artifacts.length > 0 ? `; also wrote ${summary.artifacts.join(', ')}` : ''),

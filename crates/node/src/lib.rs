@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use kinetograph_cli::encode::{AudioPcm as Pcm, Codec, Pix, Settings};
+use kinetograph_cli::hdr::Hdr;
 use kinetograph_cli::render::{
     SceneRequest, VideoWriter as Writer, parse_range as parse_frame_range, render_scene,
 };
@@ -555,6 +556,10 @@ pub struct ExportOptions {
     pub audio_bitrate: Option<f64>,
     /// GIF only: the frames given are every nth of the composition's, and play at the frame rate over n.
     pub every_nth_frame: Option<f64>,
+    /// `pq` or `hlg`: write an HDR file (BT.2020, 10-bit; `h265`, `prores` or `vp9`) with that transfer curve.
+    pub hdr: Option<String>,
+    /// With `hdr`: the light of the picture's white in nits (default 203; 1 to 10000 for `pq`, 1 to 1000 for `hlg`).
+    pub hdr_white: Option<f64>,
 }
 
 /// What `resolveExport` decided.
@@ -570,6 +575,10 @@ pub struct ExportPlan {
     pub convert_format: String,
     /// `aac`, `opus` or `pcm`; absent for a GIF.
     pub audio_codec: Option<String>,
+    /// `pq` or `hlg` for an HDR file; absent for SDR. `rgbaToYuv` takes it, with `hdrWhite`.
+    pub hdr: Option<String>,
+    /// The light of the picture's white in nits, for an HDR file.
+    pub hdr_white: Option<f64>,
 }
 
 #[napi(object)]
@@ -596,6 +605,10 @@ pub struct RenderSummary {
     pub encoder: String,
     pub codec: String,
     pub pixel_format: String,
+    /// `pq` or `hlg` for an HDR file; absent for SDR.
+    pub hdr: Option<String>,
+    /// The light of the picture's white in nits, for an HDR file.
+    pub hdr_white: Option<f64>,
     pub width: u32,
     pub height: u32,
     pub fps: f64,
@@ -648,6 +661,8 @@ impl From<kinetograph_cli::render::RenderSummary> for RenderSummary {
             encoder: s.encoder,
             codec: s.codec.to_string(),
             pixel_format: s.pixel_format.to_string(),
+            hdr: s.hdr.map(|h| h.curve.name().to_string()),
+            hdr_white: s.hdr.map(|h| h.white),
             width: s.width,
             height: s.height,
             fps: s.fps,
@@ -680,20 +695,28 @@ pub fn set_ffmpeg_path(path: Option<String>) {
 /// would make of a straight-alpha RGBA8 frame, converted on the calling
 /// thread. A render worker converts its own frames so that one encoder thread
 /// only sends them (`VideoWriter.pushYuv`). `pixelFormat` is the plan's
-/// `convertFormat` (`resolveExport`).
+/// `convertFormat` (`resolveExport`). For an HDR file, `hdr` and `hdrWhite`
+/// are the plan's too, and the planes hold the picture as that HDR signal.
 #[napi]
 pub fn rgba_to_yuv(
     rgba: Buffer,
     width: f64,
     height: f64,
     pixel_format: Option<String>,
+    hdr: Option<String>,
+    hdr_white: Option<f64>,
 ) -> Result<Buffer> {
     let (width, height) = (count("width", width)?, count("height", height)?);
     let pix = match pixel_format {
         Some(name) => Pix::parse(&name).map_err(invalid)?,
         None => Pix::Yuv420p,
     };
-    kinetograph_cli::encode::rgba_to_planes(&rgba, width, height, pix)
+    let hdr = match (hdr, hdr_white) {
+        (Some(name), white) => Some(Hdr::parse(&name, white).map_err(invalid)?),
+        (None, Some(_)) => return Err(invalid("hdrWhite needs hdr (pq or hlg)")),
+        (None, None) => None,
+    };
+    kinetograph_cli::encode::rgba_to_planes_hdr(&rgba, width, height, pix, hdr)
         .map(Buffer::from)
         .map_err(invalid)
 }
@@ -749,6 +772,8 @@ fn settings_of(encoder: Option<String>, export: Option<ExportOptions>) -> Result
             .every_nth_frame
             .map(|n| count("everyNthFrame", n))
             .transpose()?;
+        settings.hdr = e.hdr;
+        settings.hdr_white = e.hdr_white;
     }
     Ok(settings)
 }
@@ -772,6 +797,8 @@ pub fn resolve_export(output: String, options: Option<ExportOptions>) -> Result<
         pixel_format: plan.pix.file_name().to_string(),
         convert_format: plan.pix.name().to_string(),
         audio_codec: plan.audio_codec.map(|a| a.name().to_string()),
+        hdr: plan.hdr.map(|h| h.curve.name().to_string()),
+        hdr_white: plan.hdr.map(|h| h.white),
     })
 }
 

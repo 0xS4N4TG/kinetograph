@@ -1,17 +1,74 @@
 ---
 title: HDR video
-description: Kinetograph renders SDR (BT.709) today. HDR output is not supported, and an HDR source clip is read as SDR.
+description: Write a BT.2020 PQ or HLG file with --hdr. The picture is the SDR render placed in the HDR signal at a white level you choose.
 ---
 
-Kinetograph renders standard dynamic range. Every video it writes is tagged BT.709 (colour matrix, primaries and transfer), with limited range. HDR output, meaning BT.2020 with a PQ or HLG transfer curve, isn't supported, and there is no flag for it.
+`render --hdr pq` or `--hdr hlg` writes an HDR file: BT.2020 primaries, a PQ or HLG transfer curve, 10 bits per channel, tagged so that players and editors read it as HDR. Without `--hdr`, every video is SDR and tagged BT.709 (colour matrix, primaries and transfer), with limited range.
+
+```sh
+npx kinetograph render src/index.tsx --codec h265 --hdr pq -o out/renders/film.mp4
+npx kinetograph render src/index.tsx --codec prores --hdr hlg -o out/renders/film.mov
+npx kinetograph render src/index.tsx --hdr hlg --hdr-white 300 -o out/renders/film.webm
+```
+
+## What the flags do
+
+| Flag | What it does |
+| --- | --- |
+| `--hdr pq` | PQ (SMPTE ST 2084), the curve of HDR10. The signal names absolute brightness, up to 10,000 nits. |
+| `--hdr hlg` | Hybrid log-gamma (ARIB STD-B67, ITU-R BT.2100), the broadcast curve. The signal is relative to the display's peak. |
+| `--hdr-white <nits>` | The brightness of the picture's white. The default is 203 nits, the HDR reference white of ITU-R BT.2408. From 1 to 10,000 for `pq` and from 1 to 1,000 for `hlg`. An error without `--hdr`. |
+
+White at 203 nits is 58% of the PQ signal and 75% of the HLG signal, the reference levels for graphics white. Raise `--hdr-white` for a brighter picture.
+
+## What you get, and what you don't
+
+The renderer still draws an 8-bit sRGB picture. `--hdr` places that picture in the HDR signal: sRGB white goes to `--hdr-white` nits, and every colour keeps its BT.709 hue and saturation inside the BT.2020 container. So:
+
+- **Nothing is brighter than `--hdr-white`.** There are no highlights above white, and no colours outside BT.709.
+- **A 3D scene still stops at white.** Lights, emissive materials and tone mapping are worked out as for SDR, and what was clipped at white stays clipped.
+- **An HDR clip in the project is still read as SDR** (see below), then placed like everything else.
+- **Tones are 8-bit steps in a 10-bit file.** The file has room for finer steps, but the picture has 256 levels per channel.
+
+The result is a file that sits beside HDR material at a known brightness, with its colours kept. It is not a picture graded for HDR.
+
+With `hlg` and a white level above about 675 nits, the most saturated blues reach the top of the signal and are clipped there. Stay below that level, or use `pq`.
+
+## Codecs and pixel formats
+
+| Codec | Container | Pixel formats with `--hdr` |
+| --- | --- | --- |
+| `h265` | `.mp4`, `.mov` | `yuv420p10le` (default), `yuv422p10le`, `yuv444p10le` |
+| `prores` | `.mov` | The format of the profile: `yuv422p10le`, or `yuv444p10le` for the 4444 profiles (`yuva444p10le` keeps alpha) |
+| `vp9` | `.webm` | `yuv420p10le` (default), `yuv422p10le`, `yuv444p10le` |
+
+`h264` and `gif` are refused with `--hdr`, and so is an 8-bit pixel format. An `.mp4` or `.mov` path is H.264 by default, so `--hdr` there needs `--codec h265` (or `--codec prores` with a `.mov`): the codec is never switched for you.
+
+The stream is tagged with the `bt2020nc` matrix, `bt2020` primaries, the `smpte2084` (PQ) or `arib-std-b67` (HLG) transfer and limited range, in the container and, where the codec has a place for them, in the bitstream. Subsampled chroma is the average of the pixels each sample covers.
+
+## No mastering metadata
+
+The file carries no mastering-display or content-light-level metadata (SMPTE ST 2086, MaxCLL and MaxFALL). There is no mastering display to describe: the picture was never graded on one. If a delivery specification asks for these values, add them in your editor or with ffmpeg afterwards.
+
+## Check a file
+
+```sh
+ffprobe -v error -select_streams v:0 \
+  -show_entries stream=codec_name,pix_fmt,color_range,color_space,color_primaries,color_transfer \
+  -of default=noprint_wrappers=1 out/renders/film.mp4
+```
+
+An HDR render prints `pix_fmt=yuv420p10le`, `color_range=tv`, `color_space=bt2020nc`, `color_primaries=bt2020` and `color_transfer=smpte2084` (or `arib-std-b67`). The summary that `render` prints also names the curve and the white level.
+
+The files have been checked by their tags and code values, not on an HDR display. Look at yours on the kind of screen your audience has before you deliver it.
 
 ## 10-bit is not HDR
 
-`--pixel-format yuv420p10le` and ProRes write 10 bits per channel, but the file is still tagged BT.709 SDR. See [4K rendering](/docs/rendering/4k/) for when that is worth using.
+`--pixel-format yuv420p10le` and ProRes write 10 bits per channel, but without `--hdr` the file is still tagged BT.709 SDR. See [4K rendering](/docs/rendering/4k/) for when that is worth using.
 
 ## An HDR clip in your project
 
-A `Video` layer can play an HDR source file. The engine reads the file's colour matrix, including BT.2020, to convert it to RGB. It ignores the HDR transfer function (PQ or HLG), so the clip is treated as SDR: expect it to look flat or dim next to how an HDR player shows it. If the look matters, grade the clip to SDR in your editor first and use that file.
+A `Video` layer can play an HDR source file. The engine reads the file's colour matrix, including BT.2020, to convert it to RGB. It ignores the HDR transfer function (PQ or HLG), so the clip is treated as SDR: expect it to look flat or dim next to how an HDR player shows it. This is the same with `--hdr`. If the look matters, grade the clip to SDR in your editor first and use that file.
 
 An untagged clip is read as BT.709 from 720 lines up and BT.601 below. See [Assets](/docs/making-videos/assets/#videos) and [What works](/docs/compat/#video-and-audio).
 

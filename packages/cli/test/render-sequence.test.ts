@@ -149,6 +149,8 @@ describe('render --sequence flags', () => {
     [['--video-bitrate', '8M'], '--video-bitrate'],
     [['--pixel-format', 'yuv444p'], '--pixel-format'],
     [['--prores-profile', 'hq'], '--prores-profile'],
+    [['--hdr', 'pq'], '--hdr'],
+    [['--hdr', 'hlg', '--hdr-white', '300'], '--hdr-white'],
     [['--audio-codec', 'aac'], '--audio-codec'],
     [['--audio-bitrate', '320k'], '--audio-bitrate'],
     [['--every-nth-frame', '2'], '--every-nth-frame'],

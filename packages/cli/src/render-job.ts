@@ -291,6 +291,8 @@ export async function renderSource(
         pool: options.workerPool,
         scale,
         convertFormat: plan.convertFormat,
+        hdr: plan.hdr,
+        hdrWhite: plan.hdrWhite,
         devReact: options.devReact ?? false,
         preferredEffectBackend: options.preferredEffectBackend,
         origin: first,

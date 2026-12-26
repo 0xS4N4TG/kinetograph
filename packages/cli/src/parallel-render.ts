@@ -130,6 +130,9 @@ export interface ParallelOptions {
   scale: number;
   /** The pixel format the workers convert to, which the writer's encoder takes (`resolveExport`'s `convertFormat`); unused with `sequence`. */
   convertFormat: string;
+  /** For an HDR file: the curve and the white level the workers convert with (`resolveExport`'s `hdr` and `hdrWhite`). */
+  hdr?: string;
+  hdrWhite?: number;
   /** Draw each frame as an image file of this format (`render --sequence`) instead of converting it for an encoder. */
   sequence?: ImageFormat;
   /** Run React's development build in the workers. */
@@ -200,7 +203,7 @@ export async function renderInParallel(options: ParallelOptions): Promise<Artifa
   const window = windowFrames(count);
 
   const pool: Worker[] = [];
-  const init: WorkerInit = { scale: options.scale, convertFormat: options.convertFormat, sequence: options.sequence, origin: options.origin, step: options.step };
+  const init: WorkerInit = { scale: options.scale, convertFormat: options.convertFormat, hdr: options.hdr, hdrWhite: options.hdrWhite, sequence: options.sequence, origin: options.origin, step: options.step };
   const log = profiling ? new ProfileLog(true) : undefined;
   let pushMs = 0;
   const started = log ? now() : 0;

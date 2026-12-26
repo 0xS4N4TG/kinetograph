@@ -67,6 +67,8 @@ first such frame, but not on a `renderer: approximated: ...` line. Run `doctor` 
 - `--scale 2` for 4K from 1080p, drawn at that size, not upscaled.
 - `--codec h264|h265|prores|vp9|gif` (the output extension must fit: `.mov` for prores, `.webm` for vp9, `.gif` for gif).
 - `--crf 20` or `--video-bitrate 8M`, not both; `--prores-profile 4444`; `--pixel-format yuv444p`; `--audio-codec opus`.
+- `--codec h265 --hdr pq` (or `--hdr hlg`; also prores and vp9) writes a BT.2020 HDR file with the SDR picture's white at
+  `--hdr-white` nits (default 203).
 - `--sequence` writes one image per frame into the `-o` folder instead of a video.
 
 Bad combinations are refused with what to change. React runs in production mode (faster); `--dev-react` keeps the

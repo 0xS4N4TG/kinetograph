@@ -5,4 +5,5 @@
 pub mod encode;
 pub mod drain;
 pub mod external;
+pub mod hdr;
 pub mod render;

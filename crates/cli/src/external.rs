@@ -26,6 +26,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread;
 
 use crate::encode::{self, Pix, Quality, Resolved};
+use crate::hdr::Hdr;
 
 /// Names the program can be found under on the `PATH`.
 const PROGRAM: &str = if cfg!(windows) {
@@ -370,6 +371,7 @@ fn probe(program: &Path, name: &str, hw: Hw, device: Option<&str>) -> Result<Ope
         audio_bitrate: None,
         every_nth_frame: 1,
         keyframe_seconds: None,
+        hdr: None,
     };
     let size: usize = Pix::Yuv420p
         .planes(width as usize, height as usize)
@@ -637,10 +639,15 @@ fn encode_args(
     }
     // The pipe carries untagged pictures, and an output `-colorspace` makes ffmpeg read them as BT.601 and convert to
     // BT.709. `setparams` declares what the pictures are, so nothing is converted and the stream's tags are complete.
+    let tags = colour_tags(settings.hdr);
+    let declared = format!(
+        "setparams=colorspace={}:color_primaries={}:color_trc={}:range=tv",
+        tags.matrix, tags.primaries, tags.transfer
+    );
     arg("-vf");
     match plan {
-        Some(plan) => arg(&format!("{BT709_TAGS},{}", plan.filter)),
-        None => arg(BT709_TAGS),
+        Some(plan) => arg(&format!("{declared},{}", plan.filter)),
+        None => arg(&declared),
     }
     for s in encoder_args(settings, width, height, fps) {
         arg(&s);
@@ -653,14 +660,14 @@ fn encode_args(
         arg("-pix_fmt");
         arg(settings.pix.name());
     }
-    // The same tags the linked encoder puts on the stream (BT.709, limited range).
+    // The same tags the linked encoder puts on the stream (BT.709, or BT.2020 with the HDR curve; limited range).
     for s in [
         "-colorspace",
-        "bt709",
+        tags.matrix,
         "-color_primaries",
-        "bt709",
+        tags.primaries,
         "-color_trc",
-        "bt709",
+        tags.transfer,
         "-color_range",
         "tv",
         "-fps_mode",
@@ -671,8 +678,29 @@ fn encode_args(
     args
 }
 
-/// The filter that tags the raw pictures as the linked encoder does: BT.709, limited range.
-const BT709_TAGS: &str = "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv";
+/// The names ffmpeg gives a stream's colour matrix, primaries and transfer characteristic.
+struct ColourTags {
+    matrix: &'static str,
+    primaries: &'static str,
+    transfer: &'static str,
+}
+
+/// The tags of the pictures and the stream, the ones the linked encoder sets: BT.709, or for an HDR file BT.2020
+/// (non-constant luminance) with the curve the planes were made with. Both are limited range.
+fn colour_tags(hdr: Option<Hdr>) -> ColourTags {
+    match hdr {
+        None => ColourTags {
+            matrix: "bt709",
+            primaries: "bt709",
+            transfer: "bt709",
+        },
+        Some(hdr) => ColourTags {
+            matrix: "bt2020nc",
+            primaries: "bt2020",
+            transfer: hdr.curve.ffmpeg_name(),
+        },
+    }
+}
 
 /// A running ffmpeg taking raw pictures of one pixel format on its standard input and writing a video-only file.
 pub struct ExternalEncoder {
@@ -681,6 +709,8 @@ pub struct ExternalEncoder {
     stderr: Option<thread::JoinHandle<String>>,
     program: PathBuf,
     pix: Pix,
+    /// Set for an HDR file: what `push` converts the pictures with.
+    hdr: Option<Hdr>,
     width: u32,
     height: u32,
     frames: u32,
@@ -768,6 +798,7 @@ impl ExternalEncoder {
             stderr: Some(stderr),
             program,
             pix: settings.pix,
+            hdr: settings.hdr,
             width,
             height,
             frames: 0,
@@ -777,11 +808,12 @@ impl ExternalEncoder {
 
     /// Encodes the next frame: tightly packed RGBA8, converted here exactly as the linked encoder would.
     pub fn push(&mut self, rgba: &[u8]) -> Result<(), String> {
-        let planes = encode::rgba_to_planes(rgba, self.width, self.height, self.pix)?;
+        let planes =
+            encode::rgba_to_planes_hdr(rgba, self.width, self.height, self.pix, self.hdr)?;
         self.push_yuv_owned(planes)
     }
 
-    /// Encodes the next frame from planes converted elsewhere (`encode::rgba_to_planes`).
+    /// Encodes the next frame from planes converted elsewhere (`encode::rgba_to_planes_hdr`).
     pub fn push_yuv(&mut self, planes: &[u8]) -> Result<(), String> {
         self.push_yuv_owned(planes.to_vec())
     }
@@ -983,6 +1015,7 @@ mod tests {
             audio_bitrate: None,
             every_nth_frame: 1,
             keyframe_seconds: None,
+            hdr: None,
         }
     }
 
@@ -1029,6 +1062,68 @@ mod tests {
             let text = line(encoder, Pix::Yuv420p, Quality::Default, Some(NODE));
             assert!(text.contains(&format!(" -vf {SET}format=nv12,hwupload")), "{text}");
         }
+    }
+
+    /// `line` for an HDR file.
+    fn hdr_line(encoder: &str, pix: Pix, curve: crate::hdr::Curve, device: Option<&str>) -> String {
+        let plan = is_hardware(encoder)
+            .then(|| hardware_plan(encoder, pix == Pix::Yuv420p10, device, false).unwrap());
+        let mut s = settings(encoder, pix, Quality::Default);
+        s.codec = encode::Codec::H265;
+        s.hdr = Some(Hdr {
+            curve,
+            white: 203.0,
+        });
+        encode_args(&s, 1920, 1080, 30.0, (30, 1), plan.as_ref())
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn an_hdr_file_is_declared_and_tagged_bt2020_with_its_curve() {
+        use crate::hdr::Curve;
+        const INPUT_10: &str =
+            "-f rawvideo -pix_fmt yuv420p10le -s 1920x1080 -framerate 30/1 -i pipe:0 -an";
+        // PQ: the pictures are declared BT.2020 PQ ahead of the encoder, and the stream is tagged the same.
+        assert_eq!(
+            hdr_line("libx265", Pix::Yuv420p10, Curve::Pq, None),
+            format!(
+                "{INPUT_10} -vf setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:range=tv \
+                 -c:v libx265 -crf 28 -preset medium -x265-params log-level=error:pools=16 -threads 4 -tag:v hvc1 \
+                 -pix_fmt yuv420p10le -colorspace bt2020nc -color_primaries bt2020 -color_trc smpte2084 \
+                 -color_range tv -fps_mode cfr"
+            )
+        );
+        // HLG differs in the transfer characteristic alone.
+        assert_eq!(
+            hdr_line("libx265", Pix::Yuv420p10, Curve::Hlg, None),
+            format!(
+                "{INPUT_10} -vf setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67:range=tv \
+                 -c:v libx265 -crf 28 -preset medium -x265-params log-level=error:pools=16 -threads 4 -tag:v hvc1 \
+                 -pix_fmt yuv420p10le -colorspace bt2020nc -color_primaries bt2020 -color_trc arib-std-b67 \
+                 -color_range tv -fps_mode cfr"
+            )
+        );
+        // Nothing of BT.709 is left on the line, whatever the format.
+        for pix in [Pix::Yuv420p10, Pix::Yuv422p10, Pix::Yuv444p10] {
+            let text = hdr_line("libx265", pix, Curve::Pq, None);
+            assert!(!text.contains("bt709"), "{text}");
+            assert_eq!(text.matches("smpte2084").count(), 2, "{text}");
+        }
+        // A hardware encoder: the same declaration, then the plan's own filter.
+        let text = hdr_line("hevc_vaapi", Pix::Yuv420p10, Curve::Pq, Some(NODE));
+        assert!(
+            text.contains(
+                " -vf setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:range=tv,format=p010"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("-colorspace bt2020nc -color_primaries bt2020 -color_trc smpte2084 -color_range tv -fps_mode cfr"),
+            "{text}"
+        );
     }
 
     #[test]

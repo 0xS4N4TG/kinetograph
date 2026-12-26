@@ -28,6 +28,9 @@ export interface WorkerInit {
   scale: number;
   /** The pixel format to convert drawn frames to (`resolveExport`'s `convertFormat`). */
   convertFormat: string;
+  /** For an HDR file: the curve (`pq` or `hlg`) and the white level in nits to convert with (`resolveExport`'s `hdr` and `hdrWhite`). */
+  hdr?: string;
+  hdrWhite?: number;
   /** Draw each frame as the bytes of an image file of this format (`render --sequence`) instead of converting it. */
   sequence?: ImageFormat;
   /** Index `i` of a chunk is frame `origin + i * step` of the composition (`step` is above 1 for a GIF's `--every-nth-frame`). */
@@ -127,7 +130,7 @@ try {
       }
       return;
     }
-    const { scale, convertFormat, sequence, origin, step } = init!;
+    const { scale, convertFormat, hdr, hdrWhite, sequence, origin, step } = init!;
     // The GPU draws a frame while this thread runs the JS of the next: a frame is started, and the one before it is
     // collected, converted and posted.
     let started: { index: number; out: FrameOutput; row?: Record<string, number> } | undefined;
@@ -167,7 +170,7 @@ try {
       const t1 = log ? now() : 0;
       // The colour conversion the encoder does is done here (or on the GPU), in parallel, so the encoder thread only has
       // to send. A frame the same as the one before (`repeated`) has that frame's pixels, so it has its conversion too.
-      const pixels = gpuYuv ? drawn.data : drawn.repeated && last ? last : native().rgbaToYuv(drawn.data, drawn.width, drawn.height, convertFormat);
+      const pixels = gpuYuv ? drawn.data : drawn.repeated && last ? last : native().rgbaToYuv(drawn.data, drawn.width, drawn.height, convertFormat, hdr, hdrWhite);
       last = pixels;
       const t2 = log ? now() : 0;
       const data = copy(pixels);
