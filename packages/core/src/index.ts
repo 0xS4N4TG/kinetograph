@@ -38,6 +38,7 @@ export {
   TimelineContext,
   useTimeline,
   OffthreadVideo,
+  project3D,
 } from '@kinetographdev/react';
 // Remotion's names for the plain HTML media tags, which are the engine's <Audio> and <Video> here.
 export { Audio as Html5Audio, Video as Html5Video } from '@kinetographdev/react';
@@ -63,6 +64,8 @@ export type {
   Object3DProps,
   PathProps,
   PointLightProps,
+  Project3DCamera,
+  Projected3D,
   RectProps,
   Scene3DProps,
   ShapeProps,

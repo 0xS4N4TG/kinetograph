@@ -566,6 +566,27 @@ const frame = useCurrentFrame();
 </Scene3D>
 ```
 
+**Pinning 2D layers to 3D points.** `project3D(point, camera, { width, height })` says where a world point of the
+scene is drawn: `{ x, y, depth, visible }`, with `x` and `y` in layer pixels from the top left of the scene's box,
+`depth` 0 on the near plane and 1 on the far plane, and `visible` false for a point outside the box or the near and far
+planes. `camera` is the props of the scene's `<Camera3D>` as plain numbers (a keyframed prop is given as its value at
+the frame; a missing one takes `<Camera3D>`'s default), and `width` and `height` are the scene's. Give the camera to
+both from one `Project3DCamera` object, and add the scene's own `x` and `y` if it has any:
+
+```tsx
+const { fontFamily } = loadFont('normal', { weights: ['400'] }); // from '@remotion/google-fonts/Inter'
+const frame = useCurrentFrame();
+const camera: Project3DCamera = { fov: 40, position: [Math.sin(frame / 40) * 8, 2, Math.cos(frame / 40) * 8], target: [0, 0.5, 0] };
+const tip = project3D([0, 1, 0], camera, { width: 960, height: 540 });
+<AbsoluteFill>
+  <Scene3D width={960} height={540}>
+    <Camera3D {...camera} />
+    <Mesh geometry={{ kind: 'box' }} position={[0, 0.5, 0]} material={{ color: '#c77dff', unlit: true }} />
+  </Scene3D>
+  {tip.visible ? <div style={{ position: 'absolute', left: tip.x, top: tip.y - 32, color: 'white', fontFamily, fontSize: 24 }}>Top</div> : null}
+</AbsoluteFill>
+```
+
 Names follow react-three-fiber's where it costs nothing (`position`, `rotation`, `scale`, `visible`, `Mesh`, `Group`);
 materials and geometries are plain props, not child elements, and there is no Three.js API behind them. The element
 mapping is in `emit.ts` (`scene3d`, `object3d`); a 3D element outside a `<Scene3D>`, or a 2D one inside, is an error
