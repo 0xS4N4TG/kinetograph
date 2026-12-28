@@ -20,6 +20,11 @@
 // level of the roughness) for the specular one, weighted by an analytic fit
 // of the split-sum table; both are made by `environment.wgsl`. It can also be
 // drawn as the background, before the meshes.
+//
+// The light a fragment ends with is multiplied by the scene's exposure and
+// goes through its tone mapping curve (`tone_map`), which brings what is
+// above white back under it; the background does too. Fog is mixed in after,
+// since its colour is one of the picture, not light of the scene.
 
 struct Light {
     // xyz: the direction toward a directional light, or a point/spot light's
@@ -64,6 +69,8 @@ struct Frame {
     fog_color: vec4<f32>,
     // x: near (or density for exp2). y: far.
     fog_params: vec4<f32>,
+    // x: exposure. y: the tone mapping curve: 0 none, 1 Reinhard, 2 ACES, 3 AgX.
+    tone: vec4<f32>,
 }
 
 struct Draw {
@@ -242,6 +249,91 @@ fn perturb_normal(
     return normalize(t * scale * tn.x + b * scale * tn.y + n * tn.z);
 }
 
+// Stephen Hill's fit of the ACES reference rendering and output transforms
+// (the rational curve), which works between the two matrices of `aces`.
+fn aces_fit(v: vec3<f32>) -> vec3<f32> {
+    let a = v * (v + vec3<f32>(0.0245786)) - vec3<f32>(0.000090537);
+    let b = v * (0.983729 * v + vec3<f32>(0.4329510)) + vec3<f32>(0.238081);
+    return a / b;
+}
+
+// ACES Filmic, as three.js's `ACESFilmicToneMapping`: the light is first
+// divided by 0.6, which is three.js's choice, so that the same scene comes
+// out as bright here as there.
+fn aces(color: vec3<f32>) -> vec3<f32> {
+    // Linear sRGB to the curve's working space, and back (columns).
+    let to_curve = mat3x3<f32>(
+        vec3<f32>(0.59719, 0.07600, 0.02840),
+        vec3<f32>(0.35458, 0.90834, 0.13383),
+        vec3<f32>(0.04823, 0.01566, 0.83777),
+    );
+    let from_curve = mat3x3<f32>(
+        vec3<f32>(1.60475, -0.10208, -0.00327),
+        vec3<f32>(-0.53108, 1.10813, -0.07276),
+        vec3<f32>(-0.07367, -0.00605, 1.07602),
+    );
+    return from_curve * aces_fit(to_curve * (color / 0.6));
+}
+
+// AgX with its base look, as three.js's `AgXToneMapping` (after Filament's
+// and Blender's): in Rec. 2020 primaries the light is drawn toward grey
+// (the inset), its logarithm over 16.5 stops around middle grey goes through
+// a sigmoid (a sixth-degree polynomial fit of it), and the outset undoes the
+// inset on the result, which is display-encoded with a 2.2 power.
+fn agx(color: vec3<f32>) -> vec3<f32> {
+    let srgb_to_rec2020 = mat3x3<f32>(
+        vec3<f32>(0.6274, 0.0691, 0.0164),
+        vec3<f32>(0.3293, 0.9195, 0.0880),
+        vec3<f32>(0.0433, 0.0113, 0.8956),
+    );
+    let rec2020_to_srgb = mat3x3<f32>(
+        vec3<f32>(1.6605, -0.1246, -0.0182),
+        vec3<f32>(-0.5876, 1.1329, -0.1006),
+        vec3<f32>(-0.0728, -0.0083, 1.1187),
+    );
+    let inset = mat3x3<f32>(
+        vec3<f32>(0.856627153315983, 0.137318972929847, 0.11189821299995),
+        vec3<f32>(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+        vec3<f32>(0.0482516061458583, 0.101439036467562, 0.811302368396859),
+    );
+    let outset = mat3x3<f32>(
+        vec3<f32>(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+        vec3<f32>(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+        vec3<f32>(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405),
+    );
+    // log2 of middle grey (0.18) ten stops down and six and a half up.
+    let min_ev = -12.47393;
+    let max_ev = 4.026069;
+    let v = inset * (srgb_to_rec2020 * color);
+    let x = clamp(
+        (log2(max(v, vec3<f32>(1e-10))) - vec3<f32>(min_ev)) / (max_ev - min_ev),
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
+    let x2 = x * x;
+    let x4 = x2 * x2;
+    let sigmoid = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x
+        + 0.4298 * x2 + 0.1191 * x - vec3<f32>(0.00232);
+    let display = pow(max(outset * sigmoid, vec3<f32>(0.0)), vec3<f32>(2.2));
+    return rec2020_to_srgb * display;
+}
+
+// The scene's light times its exposure, through its tone mapping curve. With
+// no curve the light is left as it is, to clip when the frame is written.
+fn tone_map(light: vec3<f32>) -> vec3<f32> {
+    let color = light * frame.tone.x;
+    if frame.tone.y < 0.5 {
+        return color;
+    }
+    if frame.tone.y < 1.5 {
+        return color / (vec3<f32>(1.0) + color);
+    }
+    if frame.tone.y < 2.5 {
+        return clamp(aces(color), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return clamp(agx(color), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 @fragment
 fn fs_main(
     in: Varying,
@@ -377,6 +469,7 @@ fn fs_main(
     } else {
         rgb += base.rgb;
     }
+    rgb = tone_map(rgb);
     if frame.fog_color.w > 0.5 {
         let dist = length(in.world - frame.eye.xyz);
         var factor = 0.0;
@@ -428,5 +521,5 @@ fn fs_background(in: BackgroundVarying) -> @location(0) vec4<f32> {
     let rgb = textureSampleLevel(
         env_specular, env_sampler, frame.env_rotation * direction, frame.env.w,
     ).rgb;
-    return vec4<f32>(rgb * frame.env.z, 1.0);
+    return vec4<f32>(tone_map(rgb * frame.env.z), 1.0);
 }

@@ -790,7 +790,7 @@ class Emitter {
           ...(props.environment !== undefined
             ? { environment: typeof props.environment === 'string' ? { src: props.environment } : props.environment }
             : {}),
-          ...pick(props, ['fog']),
+          ...pick(props, ['fog', 'toneMapping', 'exposure']),
           ...this.scene3d(element),
           ...commonOf(props, name),
         } as LayerJson;

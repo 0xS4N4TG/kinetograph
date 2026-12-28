@@ -34,6 +34,7 @@ import type {
   SequenceJson,
   Shadow3DOptions,
   Stroke,
+  ToneMapping3D,
   Turbulence,
   Vec3,
 } from '@kinetographdev/scene';
@@ -222,6 +223,10 @@ export interface Scene3DProps extends CommonProps {
   environment?: string | Environment3DJson;
   /** Depth fog over the objects: `{ color, near, far }` (linear) or `{ color, density }` (exponential squared). */
   fog?: Fog3DJson;
+  /** The curve that rolls off light brighter than white instead of clipping it: `reinhard`, `aces` or `agx`. Default `none`. */
+  toneMapping?: ToneMapping3D;
+  /** What the scene's light is multiplied by before `toneMapping`. Default 1. */
+  exposure?: Num;
   /** `<Camera3D>`, lights and the objects. */
   children?: ReactNode;
 }

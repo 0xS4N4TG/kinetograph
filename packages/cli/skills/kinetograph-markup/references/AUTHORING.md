@@ -532,7 +532,7 @@ Shadows and filters are drawn (SCENE.md, "canvas"; checked against Chrome by `cr
 
 ### 6.6 The 3D layer
 
-`<Scene3D width height msaa? environment? fog?>` is a `scene3d` layer (SCENE.md, "scene3d"); it takes the common layer props
+`<Scene3D width height msaa? environment? fog? toneMapping? exposure?>` is a `scene3d` layer (SCENE.md, "scene3d"); it takes the common layer props
 (`x`, `rotateY`, `effects`, `blendMode`, ...) and these children, all of which must be inside it:
 
 | Element | Props |
@@ -549,6 +549,9 @@ Shadows and filters are drawn (SCENE.md, "canvas"; checked against Chrome by `cr
 `environment` is the path of an equirectangular `.hdr`, `.png` or `.jpg` that lights the scene (image-based lighting), or
 `{ src, intensity, rotation, background, backgroundIntensity, backgroundBlur }` (SCENE.md, "scene3d", "environment").
 `fog` is `{ color, near, far }` (linear) or `{ color, density }` (exponential squared), over the objects only.
+`toneMapping` (`'none'`, the default, `'reinhard'`, `'aces'` or `'agx'`) rolls off light brighter than white instead of
+clipping it, and `exposure` (default 1) multiplies the light before it: set a curve when bright surfaces merge into one
+flat white (SCENE.md, "scene3d", tone mapping). three.js's default in react-three-fiber is `'aces'`.
 
 Every object takes `position`, `rotation` (degrees), `scale` (a number or `[x, y, z]`), `visible` and `id`; `<Mesh>`,
 `<Model>`, `<Text3D>` and `<Extrude>` also take `castShadow` and `receiveShadow`, which do something under a
