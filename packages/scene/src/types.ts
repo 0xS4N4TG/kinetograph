@@ -1707,7 +1707,7 @@ export type Fog3DJson =
  * three.js reads it. It adds to the lights.
  */
 export interface Environment3DJson {
-  /** A Radiance `.hdr` (linear light, any brightness), or a `.png` or `.jpg` (sRGB), relative to the scene. */
+  /** A Radiance `.hdr` or an OpenEXR `.exr` (linear light, any brightness), or a `.png` or `.jpg` (sRGB), relative to the scene. */
   src: string;
   /** What the lighting from the picture is multiplied by. Default 1. */
   intensity?: Num;

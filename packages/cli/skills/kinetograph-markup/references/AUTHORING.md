@@ -546,7 +546,7 @@ Shadows and filters are drawn (SCENE.md, "canvas"; checked against Chrome by `cr
 | `<Extrude path size depth fillRule material>` | SVG path data. |
 | `<Group3D>` | Objects that move together. |
 
-`environment` is the path of an equirectangular `.hdr`, `.png` or `.jpg` that lights the scene (image-based lighting), or
+`environment` is the path of an equirectangular `.hdr`, `.exr`, `.png` or `.jpg` that lights the scene (image-based lighting), or
 `{ src, intensity, rotation, background, backgroundIntensity, backgroundBlur }` (SCENE.md, "scene3d", "environment").
 `fog` is `{ color, near, far }` (linear) or `{ color, density }` (exponential squared), over the objects only.
 
