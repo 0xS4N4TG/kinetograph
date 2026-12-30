@@ -218,7 +218,7 @@ export interface Scene3DProps extends CommonProps {
   height: Num;
   /** Samples per pixel, 1 or 4 (default 4). */
   msaa?: 1 | 4;
-  /** Image-based lighting: the path of an equirectangular `.hdr`, `.png` or `.jpg`, or `{ src, intensity, rotation, background, ... }`. */
+  /** Image-based lighting: the path of an equirectangular `.hdr`, `.exr`, `.png` or `.jpg`, or `{ src, intensity, rotation, background, ... }`. */
   environment?: string | Environment3DJson;
   /** Depth fog over the objects: `{ color, near, far }` (linear) or `{ color, density }` (exponential squared). */
   fog?: Fog3DJson;

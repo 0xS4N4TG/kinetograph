@@ -3,6 +3,12 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## Unreleased
+
+### Added
+
+- A `<Scene3D>` `environment` reads OpenEXR: an `.exr` with `R`, `G` and `B` channels in half or float samples, scan lines or tiles, lights a scene as a `.hdr` does, with no conversion first (#195).
+
 ## 0.4.4 (2026-12-23)
 
 ### Fixed

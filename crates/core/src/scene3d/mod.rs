@@ -245,8 +245,9 @@ pub struct Fog3d {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Environment3d {
-    /// A Radiance `.hdr` (linear light, any brightness), or a `.png` or
-    /// `.jpg` (sRGB, no brighter than white), relative to the scene.
+    /// A Radiance `.hdr` or an OpenEXR `.exr` (linear light, any brightness),
+    /// or a `.png` or `.jpg` (sRGB, no brighter than white), relative to the
+    /// scene.
     pub src: String,
     /// What the lighting from the picture is multiplied by.
     #[serde(default = "one")]
@@ -965,7 +966,7 @@ impl Scene3dLayer {
         if let Some(environment) = &self.environment
             && environment.src.trim().is_empty()
         {
-            return bad("environment needs a src, the path of a .hdr, .png or .jpg picture".into());
+            return bad("environment needs a src, the path of a .hdr, .exr, .png or .jpg picture".into());
         }
         if let Some(fog) = &self.fog {
             match (fog.near, fog.far, fog.density) {

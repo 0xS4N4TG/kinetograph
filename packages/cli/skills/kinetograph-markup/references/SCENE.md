@@ -726,8 +726,8 @@ not checked for uniqueness).
 
 <a id="3d-environment"></a>**environment**: `src` (required), `intensity` (1), `rotation` (0), `background` (false),
 `backgroundIntensity` (1), `backgroundBlur` (0). `src` is an equirectangular picture, relative to the scene: a
-Radiance `.hdr` (linear light, any brightness; a sun can be 1000 times white) or a `.png` or `.jpg` (sRGB, so no
-brighter than white). Its centre is toward +x, its top is +y, and it runs counter-clockwise seen from above (a point
+Radiance `.hdr` or an OpenEXR `.exr` (linear light, any brightness; a sun can be 1000 times white) or a `.png` or `.jpg`
+(sRGB, so no brighter than white). Its centre is toward +x, its top is +y, and it runs counter-clockwise seen from above (a point
 a quarter of the way across from the centre is toward +z), as three.js reads it; `rotation` turns it that many degrees
 about y, counter-clockwise seen from above, and is animatable like `intensity`, `backgroundIntensity` and
 `backgroundBlur`.
@@ -748,7 +748,12 @@ about y, counter-clockwise seen from above, and is animatable like `intensity`, 
   costs, in a 1080p layer, about 0.3 ms of raster time (0.5 to 0.8 ms of GPU time for the pass with two spheres and a
   background): one more draw for the background and two texture reads per lit pixel. Maps are 16-bit floats; the
   specular map's face is a quarter of the picture's width rounded up to a power of two, from 16 to 1024 texels.
-  OpenEXR is not read.
+- An `.exr` is known by its extension. Its `R`, `G` and `B` channels are read from the first layer that has all three:
+  half, float or integer samples, scan lines or tiles, and every compression but HTJ2K. They are taken as
+  linear light with the BT.709 primaries: a `chromaticities` attribute is not applied. A light brighter than 65504
+  is held there, a negative one is none, and alpha is left out. A deep file, or one with only a luminance channel, is
+  an error naming the file. OpenEXR is read here only: an `image` layer, a texture and an `<ImageSequence>` do not
+  take it.
 
 `material`: `color` (`#ffffff`; its alpha multiplies `opacity`), `texture` (an image file multiplied by `color`),
 `metallic` (0), `roughness` (0.5), `emissive` (black) and `emissiveIntensity` (1), `opacity` (1), `unlit` (draw colour

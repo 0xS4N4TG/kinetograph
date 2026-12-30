@@ -28,7 +28,7 @@ Details: `../../kinetograph-markup/references/AUTHORING.md` section 6.6 and `../
 | `<group>` | `<Group3D>` |
 | `<Text>` from drei, `TextGeometry` | `<Text3D font size depth>text</Text3D>`; register the font first. `bevelEnabled` with `bevelThickness`, `bevelSize`, `bevelOffset`, `bevelSegments` is `bevel={{ thickness, size, offset, segments }}` |
 | `ExtrudeGeometry` from an SVG path | `<Extrude path size depth>`, with `bevel={{ thickness, size, offset, segments }}` for its bevel options |
-| `<Environment files>` (HDRI) | `environment` prop of `<Scene3D>`: an equirectangular `.hdr`, `.png` or `.jpg` |
+| `<Environment files>` (HDRI) | `environment` prop of `<Scene3D>`: an equirectangular `.hdr`, `.exr`, `.png` or `.jpg` |
 | `useFrame((s, dt) => ...)`, `useThree` | not needed: compute from `useCurrentFrame()` and pass plain props |
 | rotation in radians | `rotation` is in **degrees**: multiply by `180 / Math.PI` |
 | `useLoader`, `Suspense`, `delayRender` for assets | not needed: `src` is read when the frame is drawn |

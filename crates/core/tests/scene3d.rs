@@ -807,6 +807,31 @@ fn an_hdr_picture_can_be_brighter_than_white() {
 }
 
 #[test]
+fn an_openexr_environment_lights_as_the_radiance_one() {
+    // `studio.exr` is `studio.hdr` before its rounding to 8 bits a colour (a few percent at most): a mirror and a
+    // rough surface come out the same but for that, the light brighter than white included.
+    for material in [
+        r##"{"color": "#ffffff", "metallic": 1, "roughness": 0.05}"##,
+        r##"{"color": "#808080", "roughness": 1}"##,
+    ] {
+        let exr = env_sphere(r#"{"src": "media/studio.exr"}"#, material);
+        let hdr = env_sphere(r#"{"src": "media/studio.hdr"}"#, material);
+        assert!(exr.rgba.chunks(4).any(|p| p != BACKGROUND), "the sphere is drawn");
+        for (i, (a, b)) in exr.rgba.iter().zip(&hdr.rgba).enumerate() {
+            assert!(a.abs_diff(*b) <= 6, "byte {i}: {a} and {b}");
+        }
+    }
+    let mirror = env_sphere(
+        r#"{"src": "media/studio.exr"}"#,
+        r##"{"color": "#ffffff", "metallic": 1, "roughness": 0.05}"##,
+    );
+    assert!(
+        mirror.rgba.chunks(4).any(|p| p[..3] == [255, 255, 255]),
+        "the key light shows white"
+    );
+}
+
+#[test]
 fn environments_are_deterministic_and_animate() {
     let body = r##""camera": {"fov": 40, "position": [0, 0, 7]},
         "environment": {"src": "media/studio.hdr", "background": true,
