@@ -4,7 +4,8 @@
 // carries the ANGLE libraries (`angle/`, scripts/fetch-angle.mjs) or Dawn (`dawn/`, scripts/fetch-dawn.mjs) gets them listed in `files` and named in the note.
 import fs from 'node:fs';
 import path from 'node:path';
-const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const legal = fs.readdirSync(path.join(root, 'legal'));
 const note = (angle, dawn) => `# Licences in this package

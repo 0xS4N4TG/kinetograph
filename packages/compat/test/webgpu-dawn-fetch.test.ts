@@ -1,7 +1,8 @@
 // scripts/fetch-dawn.mjs cleans its output folder of what is not Dawn's; it refuses a folder that holds other things and was not made by it. On Linux
 // and Windows it takes the Vulkan loader from the ANGLE files beside it, only with a SHA-256 fetch-angle.mjs pins, before it downloads anything.
 
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -27,5 +28,16 @@ describe('fetch-dawn', () => {
     writeFileSync(join(root, 'angle', 'libvulkan.so.1'), 'not the pinned loader');
     await expect(fetchDawn('linux-x64-gnu', options)).rejects.toThrow(/libvulkan\.so\.1: SHA-256 is \w+, which scripts\/fetch-angle\.mjs does not pin \(c23b764de4fb9c91.*, 7d87578de91b0407/);
     expect(readdirSync(root).sort()).toEqual(['angle']);
+  });
+});
+
+// A checkout in `my videos` is `my%20videos` in a file URL. The scripts compared that with argv[1], and did nothing.
+describe('the fetch scripts in a folder with a space and an accent', () => {
+  it.each(['fetch-angle.mjs', 'fetch-dawn.mjs'])('%s runs, and asks for a platform', (name) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'kg fetch ñ ')));
+    for (const file of ['fetch-angle.mjs', 'fetch-dawn.mjs']) copyFileSync(new URL(`../../../scripts/${file}`, import.meta.url), join(dir, file));
+    const run = spawnSync(process.execPath, [join(dir, name)], { encoding: 'utf8' });
+    expect(run.stderr).toMatch(/^usage: /);
+    expect(run.status).toBe(2);
   });
 });
