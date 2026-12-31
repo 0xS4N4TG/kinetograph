@@ -22,6 +22,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 export const CHROME = '150.0.7871.124';
@@ -219,7 +220,7 @@ export async function fetchAngle(platform, { swiftshader = false, source = DEFAU
   if (!spec) throw new Error(`unknown platform ${JSON.stringify(platform)}; one of ${Object.keys(PLATFORMS).join(', ')}`);
   if (source !== 'chrome' && source !== 'release') throw new Error(`unknown source ${JSON.stringify(source)}; chrome or release`);
   const own = source === 'release';
-  const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const here = path.dirname(fileURLToPath(import.meta.url));
   cacheDir ??= path.join(os.homedir(), '.cache', 'kinetograph', 'angle');
   outDir ??= path.join(here, '..', 'crates', 'node', 'npm', platform, 'angle');
   const rel = RELEASE.platforms[platform];
@@ -303,7 +304,7 @@ export async function fetchAngle(platform, { swiftshader = false, source = DEFAU
   return outDir;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const take = (flag) => {
     const i = args.indexOf(flag);

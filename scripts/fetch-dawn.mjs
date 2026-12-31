@@ -15,6 +15,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import { PLATFORMS as ANGLE_CHROME, RELEASE as ANGLE_RELEASE } from './fetch-angle.mjs';
 
@@ -113,7 +114,7 @@ async function tarballFor(cacheDir) {
 export async function fetchDawn(platform, { cacheDir, outDir, angleDir } = {}) {
   const spec = PLATFORMS[platform];
   if (!spec) throw new Error(`unknown platform ${JSON.stringify(platform)}; one of ${Object.keys(PLATFORMS).join(', ')}`);
-  const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+  const here = path.dirname(fileURLToPath(import.meta.url));
   cacheDir ??= path.join(os.homedir(), '.cache', 'kinetograph', 'dawn');
   outDir ??= path.join(here, '..', 'crates', 'node', 'npm', platform, 'dawn');
   angleDir ??= path.join(path.dirname(outDir), 'angle');
@@ -167,7 +168,7 @@ export async function fetchDawn(platform, { cacheDir, outDir, angleDir } = {}) {
   return outDir;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const take = (flag) => {
     const i = args.indexOf(flag);

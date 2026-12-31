@@ -3,6 +3,12 @@
 All notable changes to Kinetograph. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Kinetograph is in beta, so APIs can still change between versions.
 
+## Unreleased
+
+### Fixed
+
+- `scripts/fetch-angle.mjs` and `scripts/fetch-dawn.mjs` did nothing, and said nothing, in a checkout whose path has a space or an accent.
+
 ## 0.4.4 (2026-12-23)
 
 ### Fixed
